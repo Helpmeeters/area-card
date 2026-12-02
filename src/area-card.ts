@@ -5,6 +5,7 @@ import { areaBackgroundEqual, type AreaBackgroundMode } from "./background-mode"
 import { createBatteryButton, syncBatteryButton, syncBatteryReadouts } from "./battery-ui";
 import type { BatteryMode } from "./battery";
 import { loadDisabledAutomations } from "./automations";
+import { bermudaBadgeSummary } from "./bermuda";
 import { buildButtonConfig, type ButtonConfigInput } from "./button-config";
 import { averageLightColor, lightTintBackgroundStyles, type RgbColor } from "./light-tint";
 import { stripRoomName } from "./names";
@@ -30,7 +31,13 @@ import {
   primeCameraVideo,
   type CameraStreamPlayer,
 } from "./camera-video";
-import { hideAreaDotTooltip, syncAreaDotTooltips, syncPresencePillTooltip, type DotTooltipSource } from "./dot-tooltip";
+import {
+  hideAreaDotTooltip,
+  syncAreaDotTooltips,
+  syncBermudaPillTooltip,
+  syncPresencePillTooltip,
+  type DotTooltipSource,
+} from "./dot-tooltip";
 import { ensureDeps } from "./ensure-deps";
 import {
   cachedEventsMap,
@@ -432,7 +439,7 @@ class AreaCard extends HTMLElement {
     return 2;
   }
 
-  setConfig(config: { area?: unknown; hide_sections?: unknown; demo?: unknown }): void {
+  setConfig(config: { area?: unknown; hide_sections?: unknown; demo?: unknown; show_bermuda?: unknown }): void {
     this._config = parseAreaConfig(config);
     if (this._rawHass) this.adoptHass(this._rawHass);
     this.schedule();
@@ -588,8 +595,15 @@ class AreaCard extends HTMLElement {
     const hass = this._hass;
     const configArea = this._config.area;
     const demo = this._config.demo;
+    const showBermuda = this._config.show_bermuda;
     const same = () =>
-      Boolean(this._config && this._hass === hass && this._config.area === configArea && this._config.demo === demo);
+      Boolean(
+        this._config &&
+          this._hass === hass &&
+          this._config.area === configArea &&
+          this._config.demo === demo &&
+          this._config.show_bermuda === showBermuda,
+      );
     await ensureUserData(hass);
     if (!same()) return;
     await ensureDeps();
@@ -781,11 +795,13 @@ class AreaCard extends HTMLElement {
 
   private syncPresencePill(root: ShadowRoot): void {
     const badge = this.buttonInput?.presenceBadge ?? null;
+    const bermudaSummary = bermudaBadgeSummary(this.buttonInput?.sections.bermuda);
     const nameContainer = root.querySelector(".bubble-name-container");
     const nameEl = root.querySelector(".bubble-name");
     if (!(nameContainer instanceof HTMLElement) || !(nameEl instanceof HTMLElement)) return;
-    if (!badge) {
+    if (!badge && !bermudaSummary) {
       root.querySelector(".area-card-presence-pill")?.remove();
+      root.querySelector(".area-card-bermuda-pill")?.remove();
       const parent = nameEl.parentElement;
       if (parent instanceof HTMLElement && parent.classList.contains("area-card-name-row")) {
         parent.before(nameEl);
@@ -800,63 +816,107 @@ class AreaCard extends HTMLElement {
       nameEl.before(row);
       row.append(nameEl);
     }
-    const existingPill = row.querySelector(":scope > .area-card-presence-pill");
-    let pill: HTMLSpanElement;
-    if (existingPill instanceof HTMLSpanElement) {
-      pill = existingPill;
-    } else {
-      pill = document.createElement("span");
-      pill.className = "area-card-presence-pill";
-      pill.tabIndex = 0;
-      row.append(pill);
-    }
-    let textEl = pill.querySelector(":scope > .area-card-presence-text");
-    if (!(textEl instanceof HTMLSpanElement)) {
-      textEl = document.createElement("span");
-      textEl.className = "area-card-presence-text";
-      pill.prepend(textEl);
-    }
-    const existingIconEl = pill.querySelector(":scope > .area-card-presence-icon");
-    if (badge.icon) {
-      let iconEl = existingIconEl;
-      if (!iconEl) {
-        iconEl = document.createElement("ha-icon");
-        iconEl.className = "area-card-presence-icon";
-        iconEl.setAttribute("aria-hidden", "true");
-        textEl.before(iconEl);
+
+    if (badge) {
+      const existingPill = row.querySelector(":scope > .area-card-presence-pill");
+      let pill: HTMLSpanElement;
+      if (existingPill instanceof HTMLSpanElement) {
+        pill = existingPill;
+      } else {
+        pill = document.createElement("span");
+        pill.className = "area-card-presence-pill";
+        pill.tabIndex = 0;
+        nameEl.after(pill);
       }
-      if (iconEl.getAttribute("icon") !== badge.icon) {
-        iconEl.setAttribute("icon", badge.icon);
+      let textEl = pill.querySelector(":scope > .area-card-presence-text");
+      if (!(textEl instanceof HTMLSpanElement)) {
+        textEl = document.createElement("span");
+        textEl.className = "area-card-presence-text";
+        pill.prepend(textEl);
       }
-    } else {
-      existingIconEl?.remove();
-    }
-    const singleOccupiedName =
-      this.presenceIdentity && this.presenceIdentity.occupied && this.presenceIdentity.names.length === 1
-        ? this.presenceIdentity.names[0]
-        : null;
-    const pillText = singleOccupiedName ?? badge.text;
-    if (textEl.textContent !== pillText) textEl.textContent = pillText;
-    const hasIdentity = Boolean(this.presenceIdentity && this.presenceIdentity.names.length > 0);
-    const existingIdentityEl = pill.querySelector(":scope > .area-card-presence-identity");
-    if (hasIdentity) {
-      pill.dataset.hasIdentity = "1";
-      if (!existingIdentityEl) {
-        const iconEl = document.createElement("ha-icon");
-        iconEl.className = "area-card-presence-identity";
-        iconEl.setAttribute("icon", "mdi:face-recognition");
-        iconEl.setAttribute("aria-hidden", "true");
-        pill.append(iconEl);
+      const existingIconEl = pill.querySelector(":scope > .area-card-presence-icon");
+      if (badge.icon) {
+        let iconEl = existingIconEl;
+        if (!iconEl) {
+          iconEl = document.createElement("ha-icon");
+          iconEl.className = "area-card-presence-icon";
+          iconEl.setAttribute("aria-hidden", "true");
+          textEl.before(iconEl);
+        }
+        if (iconEl.getAttribute("icon") !== badge.icon) {
+          iconEl.setAttribute("icon", badge.icon);
+        }
+      } else {
+        existingIconEl?.remove();
       }
+      const singleOccupiedName =
+        this.presenceIdentity && this.presenceIdentity.occupied && this.presenceIdentity.names.length === 1
+          ? this.presenceIdentity.names[0]
+          : null;
+      const pillText = singleOccupiedName ?? badge.text;
+      if (textEl.textContent !== pillText) textEl.textContent = pillText;
+      const hasIdentity = Boolean(this.presenceIdentity && this.presenceIdentity.names.length > 0);
+      const existingIdentityEl = pill.querySelector(":scope > .area-card-presence-identity");
+      if (hasIdentity) {
+        pill.dataset.hasIdentity = "1";
+        if (!existingIdentityEl) {
+          const iconEl = document.createElement("ha-icon");
+          iconEl.className = "area-card-presence-identity";
+          iconEl.setAttribute("icon", "mdi:face-recognition");
+          iconEl.setAttribute("aria-hidden", "true");
+          pill.append(iconEl);
+        }
+      } else {
+        delete pill.dataset.hasIdentity;
+        existingIdentityEl?.remove();
+      }
+      if (badge.source === "lights") pill.dataset.presenceSource = "lights";
+      else delete pill.dataset.presenceSource;
+      const occupiedFlag = badge.occupied ? "1" : "0";
+      if (pill.dataset.occupied !== occupiedFlag) pill.dataset.occupied = occupiedFlag;
+      syncPresencePillTooltip(pill, this.dotTooltipSource);
     } else {
-      delete pill.dataset.hasIdentity;
-      existingIdentityEl?.remove();
+      row.querySelector(":scope > .area-card-presence-pill")?.remove();
     }
-    if (badge.source === "lights") pill.dataset.presenceSource = "lights";
-    else delete pill.dataset.presenceSource;
-    const occupiedFlag = badge.occupied ? "1" : "0";
-    if (pill.dataset.occupied !== occupiedFlag) pill.dataset.occupied = occupiedFlag;
-    syncPresencePillTooltip(pill, this.dotTooltipSource);
+
+    if (bermudaSummary) {
+      const existingBermuda = row.querySelector(":scope > .area-card-bermuda-pill");
+      let bermudaPill: HTMLSpanElement;
+      if (existingBermuda instanceof HTMLSpanElement) {
+        bermudaPill = existingBermuda;
+      } else {
+        bermudaPill = document.createElement("span");
+        bermudaPill.className = "area-card-bermuda-pill";
+        bermudaPill.tabIndex = 0;
+        row.append(bermudaPill);
+      }
+      const key = `${bermudaSummary.icons.join(",")}|${bermudaSummary.overflow}`;
+      if (bermudaPill.dataset.bermudaKey !== key) {
+        const nodes: Node[] = bermudaSummary.icons.map((icon) => {
+          const iconEl = document.createElement("ha-icon");
+          iconEl.className = "area-card-bermuda-icon";
+          iconEl.setAttribute("icon", icon);
+          iconEl.setAttribute("aria-hidden", "true");
+          return iconEl;
+        });
+        if (bermudaSummary.overflow > 0) {
+          const more = document.createElement("span");
+          more.className = "area-card-bermuda-overflow";
+          more.textContent = `+${bermudaSummary.overflow}`;
+          nodes.push(more);
+        }
+        bermudaPill.replaceChildren(...nodes);
+        bermudaPill.dataset.bermudaKey = key;
+      }
+      const countFlag = String(bermudaSummary.count);
+      if (bermudaPill.dataset.count !== countFlag) bermudaPill.dataset.count = countFlag;
+      if (bermudaPill.getAttribute("aria-label") !== bermudaSummary.ariaLabel) {
+        bermudaPill.setAttribute("aria-label", bermudaSummary.ariaLabel);
+      }
+      syncBermudaPillTooltip(bermudaPill, this.dotTooltipSource);
+    } else {
+      row.querySelector(":scope > .area-card-bermuda-pill")?.remove();
+    }
   }
 
   private stopAreaEditWatch(): void {

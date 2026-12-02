@@ -305,7 +305,8 @@ export function sectionHasEntities(id: RollupId, sections: AreaSections): boolea
     case "media": return sections.mediaPlayers.length > 0;
     case "cameras": return sections.cameras.length > 0;
     case "switches": return sections.switches.length > 0;
-    case "occupancy": return sections.occupancy.length > 0;
+    case "occupancy":
+      return sections.occupancy.length > 0 || (sections.bermuda?.length ?? 0) > 0;
     case "openings": return sections.openings.length > 0;
     case "satellites": return sections.satellites.length > 0;
     case "helpers": return sections.helpers.length > 0 || sections.selects.length > 0;
@@ -358,7 +359,11 @@ export function withoutSections(sections: AreaSections, hide: readonly RollupId[
       case "media": dropDeviceSensors(result.mediaPlayers); result.mediaPlayers = []; break;
       case "cameras": dropDeviceSensors(result.cameras); result.cameras = []; result.cameraDetections = undefined; break;
       case "switches": dropDeviceSensors(result.switches); result.switches = []; break;
-      case "occupancy": dropDeviceSensors(result.occupancy.map((o) => o.entityId)); result.occupancy = []; break;
+      case "occupancy":
+        dropDeviceSensors(result.occupancy.map((o) => o.entityId));
+        result.occupancy = [];
+        result.bermuda = undefined;
+        break;
       case "openings": dropDeviceSensors(result.openings); result.openings = []; break;
       case "satellites": result.satellites = []; result.satelliteMediaPlayers = undefined; break;
       case "helpers": result.helpers = []; result.selects = []; break;

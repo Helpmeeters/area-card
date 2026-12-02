@@ -19,6 +19,7 @@ Each card requires only the selection of an Area or Floor (or nothing at all for
 - **Adaptive Lighting** — Adaptive Lighting switches are swept out of **Switches** into one card per instance at the bottom of **Lights**: a Kelvin bar, live temperature and brightness, Color / Brightness / Sleep toggles with tooltips, and an expandable settings panel for min/max brightness, Kelvin range, and sleep settings.
 - **Status Dots & Tooltips** — Fixed-slot section dots (`lights`, `media`, `cameras`, `switches`, `openings`, `satellites`, `sensors`, `locks`, `vacuums`) with hover tooltips listing every row in that section.
 - **Subtitles & Presence Pill** — Compact subtitle with temperature and humidity readings, helper counts, and automation summaries, plus a presence pill (`Occupied`, light-inferred `Occupied?` with a lightbulb icon for rooms without occupancy sensors, recognized person name, relative last-seen, or `Clear`) on collapsed Area Cards and Floor headers with occupancy/lights tooltips.
+- **Bermuda BLE Room Tracking** — When [Bermuda BLE Trilateration](https://github.com/agittins/bermuda) is installed in Home Assistant, tracked devices (watches, iPads, iPhones, laptops, tags, etc.) automatically appear in the Area Card for the room in which Bermuda currently locates them — as a compact device-icon pill next to the presence pill (with a live distance tooltip) and under **Occupancy → Located here** in the popup, without altering occupancy sensor rollups or badges.
 - **Camera Detections** — Frigate detection count badges, recognized person identities, unreviewed review-queue badges, and active class tooltips overlaid on camera cards while keeping person occupancy linked to area presence.
 - **Create & Group Helpers** — Empty Scenes / Scripts / Helpers / Automations collapse into bottom **Add** chips; non-empty creatable sections get a heading plus that opens Home Assistant's create flow. Compatible sections can suggest **Create group** / **Ignore** for ungrouped entities (admin, non-demo).
 - **Edit Pencils** — Hover a manually created entity (automation, script, scene, group/template helper, and similar) to reveal a pencil that opens its HA editor page or entity Settings dialog.
@@ -126,6 +127,7 @@ demo: true
 | --- | --- | --- | --- |
 | `hide_sections` | `list` | No | Section IDs to hide from both the collapsed card and the popup. |
 | `demo` | `boolean` | No | Fill the card from the built-in Demo Room instead of live Home Assistant entities. |
+| `show_bermuda` | `boolean` | No | Show Bermuda BLE Trilateration room-located devices when Bermuda is installed (default `true`). |
 
 ## Acknowledgments & Inspiration
 

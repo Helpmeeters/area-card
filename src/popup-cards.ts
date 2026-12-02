@@ -1,4 +1,5 @@
 import { adaptiveLightingCardConfig } from "./adaptive-lighting";
+import { formatBermudaDistance, type BermudaLocatedEntity } from "./bermuda";
 import { CAMERA_ROW_TAG } from "./camera-detections";
 import { formatDeviceSensors, sensorLabel } from "./device-row";
 import { mergeEntityOrder, type AreaEntityOrder } from "./entity-order";
@@ -134,6 +135,27 @@ export function sectionPopupCards(
   return [titleCard(id), ...body];
 }
 
+/** Heading and rows for Bermuda-located devices in a room (used for the Bermuda pill tooltip). */
+export function bermudaPopupCards(
+  sections: AreaSections,
+  states: Record<string, EntityState> = {},
+  layout?: PopupLayout,
+): Record<string, unknown>[] {
+  const bermuda = sections.bermuda ?? [];
+  if (bermuda.length === 0) return [];
+  const rows = resolveLayout(layout);
+  return [
+    {
+      type: SECTION_TITLE,
+      title: "Located here",
+      icon: "mdi:bluetooth",
+      color: "rgb(33, 150, 243)",
+      grid_options: FULL,
+    },
+    ...pairHalfWidthCards(bermuda.map((item) => bermudaCard(item, states, rows))),
+  ];
+}
+
 function sectionBody(
   id: PopupSectionId,
   sections: AreaSections,
@@ -145,21 +167,34 @@ function sectionBody(
   switch (id) {
     case "status": {
       const rollups = sectionRollups(sections, states, disabledAutomations).filter((rollup) => !rollup.dotOnly);
-      if (rollups.length === 0) return [];
+      const bermudaCount = sections.bermuda?.length ?? 0;
+      if (rollups.length === 0 && bermudaCount === 0) return [];
+      const chips: Record<string, unknown>[] = rollups.map((rollup) => ({
+        type: "template",
+        icon: rollup.icon,
+        icon_color: rollup.iconColor,
+        content: rollupLabel(rollup),
+        tap_action: { action: "none" },
+        hold_action: { action: "none" },
+        double_tap_action: { action: "none" },
+      }));
+      if (bermudaCount > 0) {
+        chips.push({
+          type: "template",
+          icon: "mdi:bluetooth",
+          icon_color: "blue",
+          content: `${bermudaCount} Located`,
+          tap_action: { action: "none" },
+          hold_action: { action: "none" },
+          double_tap_action: { action: "none" },
+        });
+      }
       return [
         {
           type: mushroomCardType("chips-card"),
           alignment: "start",
           grid_options: FULL,
-          chips: rollups.map((rollup) => ({
-            type: "template",
-            icon: rollup.icon,
-            icon_color: rollup.iconColor,
-            content: rollupLabel(rollup),
-            tap_action: { action: "none" },
-            hold_action: { action: "none" },
-            double_tap_action: { action: "none" },
-          })),
+          chips,
         },
       ];
     }
@@ -229,12 +264,27 @@ function sectionBody(
           entity,
         ),
       );
-    case "occupancy":
-      return pairHalfWidthCards(
+    case "occupancy": {
+      const occCards = pairHalfWidthCards(
         sections.occupancy.map((item) =>
           occupancyCard(item.entityId, states, roomName, rows, item.pressureEntityId, sections.deviceSensors?.[item.entityId]),
         ),
       );
+      const bermuda = sections.bermuda ?? [];
+      if (bermuda.length === 0) return occCards;
+      return [
+        ...occCards,
+        {
+          type: SECTION_TITLE,
+          title: "Located here",
+          icon: "mdi:bluetooth",
+          color: "rgb(33, 150, 243)",
+          variant: "group",
+          grid_options: FULL,
+        },
+        ...pairHalfWidthCards(bermuda.map((item) => bermudaCard(item, states, rows))),
+      ];
+    }
     case "openings":
       return sections.openings.map((entity) => {
         const absorbed = sections.deviceSensors?.[entity];
@@ -732,6 +782,35 @@ function performAction(service: string, entity: string): Record<string, unknown>
     action: "perform-action",
     perform_action: service,
     target: { entity_id: entity },
+  };
+}
+
+function bermudaCard(
+  item: BermudaLocatedEntity,
+  states: Record<string, EntityState>,
+  layout: RowLayout,
+): Record<string, unknown> {
+  const distanceState = item.distanceEntityId ? states[item.distanceEntityId] : undefined;
+  const formattedDistance = formatBermudaDistance(distanceState, layout.formatEntityState);
+  const literal = layout.literalState;
+  const secondary = literal
+    ? formattedDistance ?? "Located here"
+    : item.distanceEntityId
+      ? `{% set d = states('${item.distanceEntityId}') %}{% if d not in ['unknown', 'unavailable', 'none', ''] %}{% set n = d | float(none) %}{% set u = state_attr('${item.distanceEntityId}', 'unit_of_measurement') %}{{ ('%.1f' % n) if n is not none else d }}{% if u %} {{ u }}{% endif %}{% else %}Located here{% endif %}`
+      : "Located here";
+  const secondarySamples = [formattedDistance ? widenNumericText(formattedDistance) : "Located here"];
+  return {
+    type: mushroomCardType("template-card"),
+    entity: item.entityId,
+    entity_id: item.entityId,
+    primary: item.name,
+    secondary,
+    icon: item.icon,
+    icon_color: "blue",
+    tap_action: { action: "more-info" },
+    hold_action: { action: "none" },
+    double_tap_action: { action: "none" },
+    grid_options: gridFor(layout, item.name, secondarySamples),
   };
 }
 

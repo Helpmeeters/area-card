@@ -145,6 +145,7 @@ export function entityScopeMap(sections: AreaSections): Map<string, string> {
   for (const id of sections.cameras) map.set(id, "cameras");
   for (const id of sections.switches) map.set(id, "switches");
   for (const item of sections.occupancy) map.set(item.entityId, "occupancy");
+  for (const item of sections.bermuda ?? []) map.set(item.entityId, "bermuda");
   for (const id of sections.openings) map.set(id, "openings");
   for (const item of sections.satellites) map.set(item.entityId, "satellites");
   for (const id of sections.sensors) {
@@ -177,6 +178,9 @@ export function applyEntityOrderToSections(
     cameras: mergeEntityOrder(sections.cameras, order.cameras),
     switches: mergeEntityOrder(sections.switches, order.switches),
     occupancy: mergeEntityOrderBy(sections.occupancy, order.occupancy, (item) => item.entityId),
+    ...(sections.bermuda
+      ? { bermuda: mergeEntityOrderBy(sections.bermuda, order.bermuda, (item) => item.entityId) }
+      : {}),
     openings: mergeEntityOrder(sections.openings, order.openings),
     satellites: mergeEntityOrderBy(sections.satellites, order.satellites, (item) => item.entityId),
     sensors,

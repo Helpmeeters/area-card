@@ -127,6 +127,7 @@ export function buildButtonConfig(input: ButtonConfigInput): Record<string, unkn
       input.picture,
       input.lightTint,
       input.presenceBadge,
+      (input.sections.bermuda?.length ?? 0) > 0,
       input.unavailable,
       input.alignDots,
     ),
@@ -160,6 +161,7 @@ function buttonStyles(
   picture: string | null | undefined,
   lightTint: RgbColor | null | undefined,
   presenceBadge: PresenceBadge | null | undefined,
+  hasBermuda: boolean,
   unavailable: boolean | undefined,
   alignDots: boolean | undefined,
 ): string {
@@ -167,7 +169,7 @@ function buttonStyles(
   if (alignDots) parts.push(alignDotStyles());
   if (picture) parts.push(pictureBackgroundStyles(picture, "button"));
   else if (lightTint) parts.push(lightTintBackgroundStyles(lightTint, "button"));
-  if (presenceBadge) parts.push(presencePillStyles(Boolean(picture)));
+  if (presenceBadge || hasBermuda) parts.push(presencePillStyles(Boolean(picture)));
   if (unavailable) parts.push(UNAVAILABLE_BUTTON_STYLES);
   return parts.join("\n");
 }
@@ -185,6 +187,12 @@ function presencePillStyles(overPicture: boolean): string {
   const idleColor = overPicture
     ? "rgba(255, 255, 255, 0.88)"
     : "var(--secondary-text-color)";
+  const bermudaBg = overPicture
+    ? "rgba(33, 150, 243, 0.34)"
+    : "color-mix(in srgb, var(--info-color, #2196f3) 18%, transparent)";
+  const bermudaColor = overPicture
+    ? "#d6ecff"
+    : "var(--info-color, #2196f3)";
   return [
     ".area-card-name-row {",
     "  display: flex;",
@@ -220,7 +228,8 @@ function presencePillStyles(overPicture: boolean): string {
     `  background: ${occupiedBg};`,
     `  color: ${occupiedColor};`,
     "}",
-    ".area-card-presence-pill:focus-visible {",
+    ".area-card-presence-pill:focus-visible,",
+    ".area-card-bermuda-pill:focus-visible {",
     "  outline: 2px solid var(--primary-color, currentColor);",
     "  outline-offset: 1px;",
     "}",
@@ -237,6 +246,36 @@ function presencePillStyles(overPicture: boolean): string {
     "  display: inline-flex;",
     "  margin-left: 3px;",
     "  opacity: 0.9;",
+    "}",
+    ".area-card-bermuda-pill {",
+    "  display: inline-flex;",
+    "  align-items: center;",
+    "  gap: 3px;",
+    "  flex-shrink: 0;",
+    "  margin-left: 6px;",
+    "  padding: 1px 6px;",
+    "  border-radius: 999px;",
+    "  font-size: 10px;",
+    "  font-weight: 600;",
+    "  line-height: 16px;",
+    "  letter-spacing: 0.01em;",
+    `  background: ${bermudaBg};`,
+    `  color: ${bermudaColor};`,
+    "  text-shadow: none;",
+    "  pointer-events: auto;",
+    "  cursor: default;",
+    "}",
+    ".area-card-presence-pill + .area-card-bermuda-pill {",
+    "  margin-left: 4px;",
+    "}",
+    ".area-card-bermuda-icon {",
+    "  --mdc-icon-size: 12px;",
+    "  display: inline-flex;",
+    "  align-items: center;",
+    "  justify-content: center;",
+    "}",
+    ".area-card-bermuda-overflow {",
+    "  margin-left: 1px;",
     "}",
   ].join("\n");
 }

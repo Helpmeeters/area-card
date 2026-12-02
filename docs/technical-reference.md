@@ -18,14 +18,19 @@ All three cards ship in one bundle (`area-card.js`), alongside prefixed vendor b
 - The popup photo uses the selected background (`Area picture`, `Media artwork`, or `Camera` still) when a picture is active, fits the dialog width, and sits at the top.
 - By default, the collapsed button and popup use a live light-color averaging background (`Light tint`). When configured to use `Area picture`, `Media artwork`, or a `Camera` background, that background applies to the collapsed button (or to the cluster behind pinned rows when pinned rows are showing, leaving pinned fills clear) as well as the popup dialog.
 
-### Presence Pill
+### Presence Pill & Bermuda BLE Located Devices
 
 - Collapsed Area Cards display a presence pill next to the room name derived from `sections.occupancy` (replacing the `occupancy` dot):
   - Shows **`Occupied`** when any occupancy sensor in the area is active.
   - Otherwise shows a **relative last-seen** timestamp (e.g., `5m ago`, `2h ago`) based on the most recent occupancy state change, or **`Clear`** when sensors exist without a recorded timestamp.
   - When an area has no occupancy sensors but has a light currently on, shows an **`Occupied?`** pill with a small lightbulb icon (`mdi:lightbulb`), whose hover/focus tooltip shows the `Lights` section.
   - Omitted when the area has no occupancy sensors and no light currently on, or when `occupancy` is listed in `hide_sections`.
-  - Hovering or focusing the presence pill shows the `Occupancy` section tooltip (heading and every occupancy row from the popup), or the `Lights` section tooltip for a light-inferred `Occupied?` pill.
+  - Hovering or focusing the presence pill shows the `Occupancy` section tooltip (heading and every occupancy row from the popup, plus recognized Frigate identities if present), or the `Lights` section tooltip for a light-inferred `Occupied?` pill.
+- When **Bermuda BLE Trilateration** is installed/present in Home Assistant (`platform: bermuda`, `device_class: bermuda__custom_device_class`, or Bermuda `device_tracker.*`), tracked devices currently located in the area (matched via `area_id`, `area_name`, tracker `area`, or area sensor state; deduplicated per device preferring the area sensor over the diagnostic `device_tracker` and excluding floor/global/diagnostic sensors) appear automatically:
+  - **Collapsed Area Card**: renders a compact blue device-icon pill (`.area-card-bermuda-pill`) right next to the presence pill (or next to the room name when no presence pill is shown), using semantic icons inferred from the device name (`mdi:watch`, `mdi:tablet`, `mdi:cellphone`, `mdi:laptop`, `mdi:headphones`, `mdi:tag-outline`, `mdi:key-variant`, `mdi:paw`, etc., falling back to `mdi:bluetooth`) and capping at 3 icons + `+N` when more than 4 devices are present. Hovering or focusing the pill shows a **`Located here`** tooltip listing each device and its formatted distance.
+  - **Interaction with Occupancy Badges**: Bermuda-located devices never overwrite or fabricate the `Occupied` / `Occupied?` / `Clear` / last-seen badge or binary occupancy rollup counts (so a stationary device like a charging iPad never falsely marks an empty room `Occupied`), and the presence pill tooltip stays focused on occupancy sensors without duplicating Bermuda cards.
+  - **Area Popup**: listed under **Occupancy** beneath a **`Located here`** group subheading (each row shows the device icon, cleaned name, live distance or `Located here`, and opens `more-info` on tap), plus a **`<N> Located`** status chip.
+  - **Configuration**: enabled automatically when Bermuda is present; hidden when `occupancy` is in `hide_sections` or when `show_bermuda: false` is set in YAML.
 
 ### Unavailable Areas
 

@@ -49,6 +49,7 @@ export interface ParsedAreaConfig {
   area: string;
   hide_sections: RollupId[];
   demo: boolean;
+  show_bermuda: boolean;
 }
 
 export interface AreaContent {
@@ -122,16 +123,20 @@ export const AREA_CARD_CONFIG_FORM = {
 };
 
 export function parseAreaConfig(
-  config: { area?: unknown; hide_sections?: unknown; demo?: unknown } | null | undefined,
+  config: { area?: unknown; hide_sections?: unknown; demo?: unknown; show_bermuda?: unknown } | null | undefined,
 ): ParsedAreaConfig {
   if (!config || typeof config !== "object") throw new Error("Area is required");
   const demo = config.demo === true;
   const area = typeof config.area === "string" ? config.area : "";
   if (!demo && area.trim() === "") throw new Error("Area is required");
+  if (config.show_bermuda !== undefined && typeof config.show_bermuda !== "boolean") {
+    throw new Error("show_bermuda must be a boolean");
+  }
   return {
     area,
     hide_sections: parseHideSections(config.hide_sections),
     demo,
+    show_bermuda: config.show_bermuda !== false,
   };
 }
 
@@ -157,7 +162,7 @@ export function contentFor(config: ParsedAreaConfig, hass: ClassifierHass): Area
     name: display.name,
     icon: display.icon,
     picture: display.picture,
-    sections: classifyArea(hass, config.area),
+    sections: classifyArea(hass, config.area, { includeBermuda: config.show_bermuda }),
     states: hass.states ?? {},
   };
 }

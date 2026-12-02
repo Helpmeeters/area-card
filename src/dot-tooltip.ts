@@ -1,6 +1,6 @@
 import { eventTargetsDemoEntity } from "./demo";
 import type { AreaIdentitySummary } from "./frigate-identity";
-import { pairHalfWidthCards, sectionPopupCards } from "./popup-cards";
+import { bermudaPopupCards, pairHalfWidthCards, sectionPopupCards } from "./popup-cards";
 import { visibleDotRollupId, type RollupId } from "./rollups";
 import { popupOuterWidth, readViewportWidth, rowColumns } from "./row-width";
 import type { AreaSections, ClassifierHass, EntityState } from "./sections";
@@ -296,9 +296,15 @@ export function sectionTooltipCards(
   source?: DotTooltipSource,
 ): Record<string, unknown>[] | null {
   if (!source) return null;
+  // Keep the occupancy pill tooltip focused on occupancy sensors (+ Frigate identity);
+  // Bermuda-located devices have their own pill and tooltip right alongside it.
+  const sectionsForTooltip =
+    id === "occupancy" && source.sections.bermuda?.length
+      ? { ...source.sections, bermuda: undefined }
+      : source.sections;
   const cards = sectionPopupCards(
     id,
-    source.sections,
+    sectionsForTooltip,
     source.states as Record<string, EntityState>,
     source.roomName,
     source.disabledAutomations ?? new Set<string>(),
@@ -324,6 +330,51 @@ export function sectionTooltipCards(
     return [heading, ...pairHalfWidthCards([...body, identityCard])];
   }
   return cards.length > 0 ? cards : null;
+}
+
+/** Cards for the Bermuda located-devices pill tooltip. */
+export function bermudaTooltipCards(
+  source?: DotTooltipSource,
+): Record<string, unknown>[] | null {
+  if (!source) return null;
+  const cards = bermudaPopupCards(
+    source.sections,
+    source.states as Record<string, EntityState>,
+    {
+      viewportWidth: typeof window === "undefined" ? undefined : window.innerWidth,
+      formatEntityState: source.formatEntityState,
+      literalState: source.literalState,
+    },
+  );
+  return cards.length > 0 ? cards : null;
+}
+
+/** Bind the Bermuda located-devices tooltip onto the AreaCard Bermuda pill. */
+export function syncBermudaPillTooltip(pill: HTMLElement, source?: DotTooltipSource): void {
+  pill.removeAttribute("title");
+  const cards = bermudaTooltipCards(source);
+  if (!cards || !source?.hass) {
+    tipSources.delete(pill);
+    delete pill.dataset.areaTip;
+    return;
+  }
+  tipSources.set(pill, source);
+  pill.dataset.areaTip = "bermuda";
+  refreshOpenTooltipTarget(pill, { cards, hass: source.hass });
+  if (pill.dataset.areaTipBound === "1") return;
+  pill.dataset.areaTipBound = "1";
+  const show = () => {
+    const current = tipSources.get(pill);
+    if (!current?.hass) return;
+    const next = bermudaTooltipCards(current);
+    if (!next) return;
+    showAreaDotTooltip(pill, { cards: next, hass: current.hass });
+  };
+  pill.addEventListener("pointerenter", show);
+  pill.addEventListener("focus", show);
+  pill.addEventListener("pointerleave", dismissAreaDotTooltip);
+  pill.addEventListener("blur", hideAreaDotTooltip);
+  pill.addEventListener("pointerdown", hideAreaDotTooltip);
 }
 
 /**

@@ -1,5 +1,8 @@
+import { collectBermudaForArea, isBermudaEntity, type BermudaLocatedEntity } from "./bermuda";
 import { kioskSatelliteCardType } from "./kiosk-card";
 import { matchesRoomPhrase } from "./names";
+
+export type { BermudaLocatedEntity };
 
 export interface RegistryEntry {
   entity_id: string;
@@ -129,6 +132,8 @@ export interface AreaSections {
   /** Adaptive Lighting switch groups swept out of `switches` (shown under Lights). */
   adaptiveLighting?: AdaptiveLightingGroup[];
   occupancy: OccupancyItem[];
+  /** Devices currently located in this area by Bermuda BLE Trilateration. */
+  bermuda?: BermudaLocatedEntity[];
   openings: string[];
   satellites: SatelliteItem[];
   helpers: string[];
@@ -215,6 +220,7 @@ export function areaUnavailable(
   const deviceEntities = registryEntries(hass).filter((entry) => {
     if (!entry.entity_id || !states[entry.entity_id]) return false;
     if (isHidden(entry)) return false;
+    if (isBermudaEntity(entry, states[entry.entity_id])) return false;
     if (areaOf(entry, devices) !== areaId) return false;
     return isDeviceEntity(entry);
   });
@@ -238,7 +244,16 @@ function isDeviceEntity(entry: RegistryEntry): boolean {
   return Boolean(entry.device_id);
 }
 
-export function classifyArea(hass: ClassifierHass, areaId: string): AreaSections {
+export interface ClassifyAreaOptions {
+  /** Include dynamically located Bermuda BLE Trilateration devices (default true). */
+  includeBermuda?: boolean;
+}
+
+export function classifyArea(
+  hass: ClassifierHass,
+  areaId: string,
+  options: ClassifyAreaOptions = {},
+): AreaSections {
   const devices = deviceMap(hass.devices);
   const states = hass.states ?? {};
   const allEntries = registryEntries(hass);
@@ -246,6 +261,7 @@ export function classifyArea(hass: ClassifierHass, areaId: string): AreaSections
   const entries = allEntries.filter((entry) => {
     if (!entry.entity_id || !states[entry.entity_id]) return false;
     if (isHidden(entry)) return false;
+    if (isBermudaEntity(entry, states[entry.entity_id])) return false;
     return areaOf(entry, devices) === areaId;
   });
 
@@ -462,6 +478,10 @@ export function classifyArea(hass: ClassifierHass, areaId: string): AreaSections
   sections.occupancy.sort((a, b) => compareIds(a.entityId, b.entityId, states));
   sections.satellites.sort((a, b) => compareIds(a.entityId, b.entityId, states));
   if (Object.keys(sensorDevices).length > 0) sections.sensorDevices = sensorDevices;
+  if (options.includeBermuda !== false) {
+    const bermuda = collectBermudaForArea(hass, areaId);
+    if (bermuda.length > 0) sections.bermuda = bermuda;
+  }
   return sections;
 }
 
