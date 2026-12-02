@@ -34,6 +34,8 @@ export interface ButtonConfigInput {
   alignDots?: boolean;
   /** Home Assistant's state formatter. The card falls back to state and unit when this is missing. */
   formatEntityState?: (state: EntityState) => string;
+  /** Optional popup hash override (defaults to `areaHash(areaId)`). */
+  popupHash?: string;
 }
 
 /** Same treatment Bubble applies to a button whose entity is unavailable. */
@@ -85,7 +87,7 @@ const STATE_LINE_STYLES = [
 ].join("\n");
 
 export function buildButtonConfig(input: ButtonConfigInput): Record<string, unknown> {
-  const hash = areaHash(input.areaId);
+  const hash = input.popupHash ?? areaHash(input.areaId);
   const navigate = {
     action: "navigate",
     navigation_path: hash,

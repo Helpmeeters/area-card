@@ -118,7 +118,18 @@ import { areaSettingsPath, ensureHeaderButtons } from "./popup-chrome";
 import { emptyCreatableSections, syncSectionAddActions } from "./section-add";
 import { withoutSections, type RollupId, type SectionRollup } from "./rollups";
 import { areaMediaPlayers, areaUnavailable, membershipKey, type AreaSections, type ClassifierHass } from "./sections";
-import { BUBBLE_ELEMENT } from "./tags";
+import {
+  createInstanceId,
+  isInCardPreview,
+  isLocalDevElement,
+  registerCardInstance,
+  resolveCardInstanceScope,
+  resolvePopupHashSuffix,
+  scopedStateId,
+  unregisterCardInstance,
+  type ResolvedInstanceScope,
+} from "./instance-scope";
+import { areaHash, BUBBLE_ELEMENT } from "./tags";
 import {
   backgroundModeKey,
   batteryModeKey,
@@ -127,6 +138,7 @@ import {
   cachedEntityOrder,
   cachedGroupIgnores,
   cachedPins,
+  claimLegacyAreaState,
   ensureUserData,
   entityOrderKey,
   groupIgnoreKey,
@@ -373,7 +385,8 @@ class AreaCard extends HTMLElement {
   private areaEditEl?: HTMLButtonElement;
   private batteryEl?: HTMLButtonElement;
   /** Last filter this card asked to save. Fast clicks queue instead of matching a stale cache. */
-  private batteryWanted: BatteryMode | null = null;
+  private batteryWanted: { key: string; mode: BatteryMode } | null = null;
+  private inheritedScope?: ResolvedInstanceScope;
   private pinnedEl?: HTMLElement;
   /** Photo painted on the collapsed card. The popup keeps the area picture. */
   private areaPicture: string | null = null;
@@ -426,9 +439,9 @@ class AreaCard extends HTMLElement {
     return AREA_CARD_CONFIG_FORM;
   }
 
-  static getStubConfig(hass?: ClassifierHass): { area: string; hide_sections: RollupId[] } {
+  static getStubConfig(hass?: ClassifierHass): { area: string; hide_sections: RollupId[]; instance_id: string } {
     const first = hass?.areas ? Object.keys(hass.areas)[0] : undefined;
-    return { area: first || "area", hide_sections: [] };
+    return { area: first || "area", hide_sections: [], instance_id: createInstanceId() };
   }
 
   getConfigForm(): typeof AREA_CARD_CONFIG_FORM {
@@ -443,9 +456,24 @@ class AreaCard extends HTMLElement {
     return 2;
   }
 
-  setConfig(config: { area?: unknown; hide_sections?: unknown; demo?: unknown; show_bermuda?: unknown }): void {
+  setInheritedScope(scope: string, explicit: boolean): void {
+    const prev = this.inheritedScope;
+    if (prev && prev.scope === scope && prev.explicit === explicit) return;
+    this.inheritedScope = { scope, explicit };
+    if (this.isConnected) this.syncInstanceRegistration();
+    this.schedule();
+  }
+
+  setConfig(config: {
+    area?: unknown;
+    hide_sections?: unknown;
+    demo?: unknown;
+    show_bermuda?: unknown;
+    instance_id?: unknown;
+  }): void {
     this._config = parseAreaConfig(config);
     if (this._rawHass) this.adoptHass(this._rawHass);
+    if (this.isConnected) this.syncInstanceRegistration();
     this.schedule();
   }
 
@@ -456,16 +484,47 @@ class AreaCard extends HTMLElement {
     return config.demo ? DEMO_AREA_ID : config.area;
   }
 
-  private effectivePins(areaId: string): AreaPins {
-    return this.pendingPins.get(areaId)?.pins ?? cachedPins(areaId);
+  private resolvedInstance(): ResolvedInstanceScope {
+    const areaId = this.boundAreaId();
+    return resolveCardInstanceScope(this, {
+      kind: "area",
+      targetId: areaId || "area",
+      explicitInstanceId: this._config?.instance_id,
+      inheritedScope: this.inheritedScope,
+    });
   }
 
-  private effectiveEntityOrder(areaId: string): AreaEntityOrder {
-    return this.pendingEntityOrder.get(areaId)?.order ?? cachedEntityOrder(areaId);
+  private resolvedInstanceId(): string {
+    return this.resolvedInstance().scope;
   }
 
-  private effectiveGroupIgnores(areaId: string): AreaGroupIgnores {
-    return this.pendingGroupIgnores.get(areaId)?.ignores ?? cachedGroupIgnores(areaId);
+  private syncInstanceRegistration(): void {
+    const areaId = this.boundAreaId();
+    if (!this.isConnected || !areaId) {
+      unregisterCardInstance(this);
+      return;
+    }
+    registerCardInstance(this, {
+      kind: "area",
+      targetId: areaId,
+      explicitScope: this.inheritedScope ? this.inheritedScope.scope : this._config?.instance_id,
+      inherited: Boolean(this.inheritedScope),
+      onPeerChange: () => {
+        if (this.isConnected) this.schedule();
+      },
+    });
+  }
+
+  private effectivePins(areaId: string, instanceId: string): AreaPins {
+    return this.pendingPins.get(scopedStateId(areaId, instanceId))?.pins ?? cachedPins(areaId, instanceId);
+  }
+
+  private effectiveEntityOrder(areaId: string, instanceId: string): AreaEntityOrder {
+    return this.pendingEntityOrder.get(scopedStateId(areaId, instanceId))?.order ?? cachedEntityOrder(areaId, instanceId);
+  }
+
+  private effectiveGroupIgnores(areaId: string, instanceId: string): AreaGroupIgnores {
+    return this.pendingGroupIgnores.get(scopedStateId(areaId, instanceId))?.ignores ?? cachedGroupIgnores(areaId, instanceId);
   }
 
   private activeOptimisticGroups(hass: ClassifierHass, areaId: string): OptimisticGroupRecord[] {
@@ -519,36 +578,38 @@ class AreaCard extends HTMLElement {
     this.addEventListener("hass-more-info", this.stopDemoBackend);
     this.addEventListener("hass-action", this.stopDemoBackend);
     window.addEventListener("resize", this.onResize);
+    this.syncInstanceRegistration();
     this.unsubscribeUserData?.();
     this.unsubscribeUserData = subscribeUserData((key: string) => {
       const hass = this._hass;
       const areaId = this.boundAreaId();
       if (!hass || !areaId) return;
-      if (key === batteryModeKey(areaId)) {
-        this.paintBatteries(cachedBatteryMode(areaId));
+      const instanceId = this.resolvedInstanceId();
+      if (key === batteryModeKey(areaId, instanceId)) {
+        this.paintBatteries(cachedBatteryMode(areaId, instanceId));
         return;
       }
-      if (key === entityOrderKey(areaId)) {
+      if (key === entityOrderKey(areaId, instanceId)) {
         this.schedule();
         return;
       }
-      if (key === backgroundModeKey(areaId)) {
-        this.syncPinnedRow(hass, areaId);
+      if (key === backgroundModeKey(areaId, instanceId)) {
+        this.syncPinnedRow(hass, areaId, instanceId);
         this.applyAreaEdit();
         this.schedule();
         return;
       }
-      if (key === groupIgnoreKey(areaId)) {
+      if (key === groupIgnoreKey(areaId, instanceId)) {
         this.applyAreaEdit();
         return;
       }
-      if (key !== pinnedKey(areaId)) return;
-      const chipKey = (cachedPins(areaId).chip ?? []).slice().sort().join(",");
+      if (key !== pinnedKey(areaId, instanceId)) return;
+      const chipKey = (cachedPins(areaId, instanceId).chip ?? []).slice().sort().join(",");
       if (chipKey !== this.lastChipKey) {
         this.lastChipKey = chipKey;
         this.schedule();
       }
-      this.syncPinnedRow(hass, areaId);
+      this.syncPinnedRow(hass, areaId, instanceId);
       this.applyAreaEdit();
     });
     this.schedule();
@@ -557,6 +618,7 @@ class AreaCard extends HTMLElement {
   disconnectedCallback(): void {
     this.removeEventListener("hass-more-info", this.stopDemoBackend);
     this.removeEventListener("hass-action", this.stopDemoBackend);
+    unregisterCardInstance(this);
     this.stopCameraVideo();
     this.unsubscribeUserData?.();
     this.unsubscribeUserData = undefined;
@@ -598,18 +660,29 @@ class AreaCard extends HTMLElement {
     if (!this._config || !this._hass) return;
     const hass = this._hass;
     const configArea = this._config.area;
+    const configInstanceId = this._config.instance_id;
     const demo = this._config.demo;
     const showBermuda = this._config.show_bermuda;
+    this.syncInstanceRegistration();
+    const instance = this.resolvedInstance();
+    const instanceId = instance.scope;
     const same = () =>
       Boolean(
         this._config &&
           this._hass === hass &&
           this._config.area === configArea &&
+          this._config.instance_id === configInstanceId &&
           this._config.demo === demo &&
-          this._config.show_bermuda === showBermuda,
+          this._config.show_bermuda === showBermuda &&
+          this.resolvedInstanceId() === instanceId,
       );
     await ensureUserData(hass);
     if (!same()) return;
+    const targetAreaId = demo ? DEMO_AREA_ID : configArea;
+    if (!demo && !instance.explicit && !isLocalDevElement(this) && !isInCardPreview(this) && targetAreaId) {
+      await claimLegacyAreaState(hass, targetAreaId, instanceId);
+      if (!same()) return;
+    }
     await ensureDeps();
     if (!same() || !this._config) return;
     const preContent = demo ? undefined : contentFor(this._config, hass);
@@ -626,20 +699,21 @@ class AreaCard extends HTMLElement {
     const seeded = contentFor(latest, hass);
     this.areaPhoto = demo ? null : seeded.picture;
     this.cameraOrder = demo ? [] : seeded.sections.cameras;
-    const bgMode = cachedAreaBackground(seeded.areaId);
+    const bgMode = cachedAreaBackground(seeded.areaId, instanceId);
     const visiblePre = withoutSections(seeded.sections, latest.hide_sections);
     this.mediaPlayerOrder = demo ? [] : areaMediaPlayers(visiblePre);
     const visibleLightIds = visiblePre.lights;
     this.lightIds = visibleLightIds;
     this.resolvedLightTint =
       bgMode.mode === "light-tint" ? averageLightColor(visibleLightIds, seeded.states) : null;
-    const shownPicture = demo ? null : this.resolveCollapsedPicture(hass, seeded.areaId);
+    const shownPicture = demo ? null : this.resolveCollapsedPicture(hass, seeded.areaId, instanceId);
     const unavailable = demo ? false : areaUnavailable(hass, seeded.areaId, disabled);
     const formatEntityState = hass.formatEntityState;
     const formatState =
       !demo && typeof formatEntityState === "function" ? formatEntityState.bind(hass) : undefined;
     const viewportWidth = window.innerWidth;
     this.lastViewport = viewportWidth;
+    const popupHash = areaHash(seeded.areaId, resolvePopupHashSuffix(this, seeded.areaId, instanceId));
     const view = presentArea(latest, hass, {
       disabledAutomations: disabled,
       alignDots: !!this.closest("floor-card"),
@@ -649,9 +723,10 @@ class AreaCard extends HTMLElement {
       lightTint: this.pinnedRowsVisible ? null : this.resolvedLightTint,
       popupLightTint: this.resolvedLightTint,
       unavailable,
-      entityOrder: this.effectiveEntityOrder(seeded.areaId),
-      chipPins: this.effectivePins(seeded.areaId).chip,
+      entityOrder: this.effectiveEntityOrder(seeded.areaId, instanceId),
+      chipPins: this.effectivePins(seeded.areaId, instanceId).chip,
       keepChipSensorsInList: this.pinEditing,
+      popupHash,
     });
     const areaId = view.content.areaId;
     const { name, icon, sections } = view.content;
@@ -660,10 +735,10 @@ class AreaCard extends HTMLElement {
     this.visibleSections = visibleSections;
     if (!demo) this.mediaPlayerOrder = areaMediaPlayers(visibleSections);
     const states = view.content.states;
-    const signature = membershipKey(areaId, name, icon, sections);
+    const signature = `${membershipKey(areaId, name, icon, sections)}|${popupHash}`;
     this.entityScopes = entityScopeMap(visibleSections);
     this.sensorChipTargets = visibleSections.sensorChipTargets ?? {};
-    this.lastChipKey = (this.effectivePins(areaId).chip ?? []).slice().sort().join(",");
+    this.lastChipKey = (this.effectivePins(areaId, instanceId).chip ?? []).slice().sort().join(",");
     this.dotRollups = view.rollups;
     const frigateRefs = demo ? [] : getFrigateCameraRefs(visibleSections.cameras, states);
     if (frigateRefs.length > 0) {
@@ -746,7 +821,7 @@ class AreaCard extends HTMLElement {
 
     this.buttonEl.hass = hass;
     this.popupEl.hass = hass;
-    this.syncPinnedRow(hass, areaId);
+    this.syncPinnedRow(hass, areaId, instanceId);
     this.watchDotTooltips();
     this.watchAreaEdit(areaId);
     this.querySelector("[data-area-card-error]")?.remove();
@@ -1002,6 +1077,7 @@ class AreaCard extends HTMLElement {
     const root = this.popupEl?.shadowRoot;
     const areaId = this.editAreaId;
     if (!root || !areaId || this.applyingAreaEdit) return;
+    const instanceId = this.resolvedInstanceId();
     this.applyingAreaEdit = true;
     this.editObserver?.disconnect();
     try {
@@ -1027,9 +1103,9 @@ class AreaCard extends HTMLElement {
         syncPinEditButton(pencil, this.pinEditing);
         syncAreaEditButton(gear);
         syncCloseButtonTooltip(actions);
-        syncBatteryButton(battery, cachedBatteryMode(areaId));
+        syncBatteryButton(battery, cachedBatteryMode(areaId, instanceId));
       }
-      this.paintBatteries(cachedBatteryMode(areaId));
+      this.paintBatteries(cachedBatteryMode(areaId, instanceId));
       if (this._hass) {
         syncEntityEditControls(root, this._hass, {
           editing: this.pinEditing,
@@ -1040,7 +1116,7 @@ class AreaCard extends HTMLElement {
       syncPinToggles(root, {
         editing: this.pinEditing,
         modeOf: (entityId) => {
-          const mode = pinMode(this.effectivePins(areaId), entityId);
+          const mode = pinMode(this.effectivePins(areaId, instanceId), entityId);
           if (mode === "chip" && !this.sensorChipTargets[entityId]) return "hidden";
           return mode;
         },
@@ -1059,7 +1135,7 @@ class AreaCard extends HTMLElement {
       if (this._hass) {
         syncCardBackgroundSection(root, {
           editing: this.pinEditing,
-          current: cachedAreaBackground(areaId),
+          current: cachedAreaBackground(areaId, instanceId),
           areaPicture: this.areaPhoto,
           cameras: this.cameraOrder,
           mediaPlayers: this.mediaPlayerOrder,
@@ -1069,7 +1145,7 @@ class AreaCard extends HTMLElement {
         });
         syncPinOrderSection(root, {
           editing: this.pinEditing,
-          pins: this.effectivePins(areaId),
+          pins: this.effectivePins(areaId, instanceId),
           popupCards: this.popupCards,
           hass: this._hass,
           onReorderPins: (nextOrder, nextSolo) => this.pinsReordered(areaId, nextOrder, nextSolo),
@@ -1087,7 +1163,7 @@ class AreaCard extends HTMLElement {
               areaId,
               this.roomName,
               this.visibleSections,
-              this.effectiveGroupIgnores(areaId),
+              this.effectiveGroupIgnores(areaId, instanceId),
               this.relatedGroupMemberships,
               this.activeOptimisticGroups(this._hass, areaId),
             )
@@ -1203,20 +1279,22 @@ class AreaCard extends HTMLElement {
   private ignoreGroupSuggestion(areaId: string, suggestion: GroupSuggestion): void {
     const hass = this._hass;
     if (!hass || this.boundAreaId() !== areaId) return;
-    const next = setGroupIgnore(this.effectiveGroupIgnores(areaId), suggestion.key, suggestion.fingerprint);
+    const instanceId = this.resolvedInstanceId();
+    const stateKey = scopedStateId(areaId, instanceId);
+    const next = setGroupIgnore(this.effectiveGroupIgnores(areaId, instanceId), suggestion.key, suggestion.fingerprint);
     const seq = (this.pendingGroupIgnoreSeq += 1);
-    this.pendingGroupIgnores.set(areaId, { ignores: next, seq });
+    this.pendingGroupIgnores.set(stateKey, { ignores: next, seq });
     if (this.groupSession?.suggestion.key === suggestion.key) this.groupSession = null;
     this.applyAreaEdit();
-    void saveAreaGroupIgnores(hass, areaId, next).then(
+    void saveAreaGroupIgnores(hass, areaId, next, instanceId).then(
       () => {
-        if (this.pendingGroupIgnores.get(areaId)?.seq === seq) this.pendingGroupIgnores.delete(areaId);
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
+        if (this.pendingGroupIgnores.get(stateKey)?.seq === seq) this.pendingGroupIgnores.delete(stateKey);
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
         this.applyAreaEdit();
       },
       () => {
-        if (this.pendingGroupIgnores.get(areaId)?.seq === seq) this.pendingGroupIgnores.delete(areaId);
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
+        if (this.pendingGroupIgnores.get(stateKey)?.seq === seq) this.pendingGroupIgnores.delete(stateKey);
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
         this.applyAreaEdit();
       },
     );
@@ -1265,11 +1343,12 @@ class AreaCard extends HTMLElement {
   private backgroundSelected(areaId: string, choice: AreaBackgroundMode): void {
     const hass = this._hass;
     if (!hass || this.boundAreaId() !== areaId) return;
-    if (areaBackgroundEqual(cachedAreaBackground(areaId), choice)) return;
-    void saveAreaBackground(hass, areaId, choice).then(
+    const instanceId = this.resolvedInstanceId();
+    if (areaBackgroundEqual(cachedAreaBackground(areaId, instanceId), choice)) return;
+    void saveAreaBackground(hass, areaId, choice, instanceId).then(
       () => {
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
-        this.syncPinnedRow(hass, areaId);
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
+        this.syncPinnedRow(hass, areaId, instanceId);
         this.applyAreaEdit();
         this.schedule();
       },
@@ -1282,24 +1361,26 @@ class AreaCard extends HTMLElement {
   private pinSelected(areaId: string, entityId: string, mode: PinMode): void {
     const hass = this._hass;
     if (!hass || this.boundAreaId() !== areaId) return;
-    const current = this.effectivePins(areaId);
+    const instanceId = this.resolvedInstanceId();
+    const stateKey = scopedStateId(areaId, instanceId);
+    const current = this.effectivePins(areaId, instanceId);
     if (pinMode(current, entityId) === mode) return;
     const next = setPinMode(current, entityId, mode);
     const seq = (this.pendingPinSeq += 1);
-    this.pendingPins.set(areaId, { pins: next, seq });
-    this.syncPinnedRow(hass, areaId);
+    this.pendingPins.set(stateKey, { pins: next, seq });
+    this.syncPinnedRow(hass, areaId, instanceId);
     this.applyAreaEdit();
-    void saveAreaPins(hass, areaId, next).then(
+    void saveAreaPins(hass, areaId, next, instanceId).then(
       () => {
-        if (this.pendingPins.get(areaId)?.seq === seq) this.pendingPins.delete(areaId);
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
-        this.syncPinnedRow(hass, areaId);
+        if (this.pendingPins.get(stateKey)?.seq === seq) this.pendingPins.delete(stateKey);
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
+        this.syncPinnedRow(hass, areaId, instanceId);
         this.applyAreaEdit();
       },
       () => {
-        if (this.pendingPins.get(areaId)?.seq === seq) this.pendingPins.delete(areaId);
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
-        this.syncPinnedRow(hass, areaId);
+        if (this.pendingPins.get(stateKey)?.seq === seq) this.pendingPins.delete(stateKey);
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
+        this.syncPinnedRow(hass, areaId, instanceId);
         this.applyAreaEdit();
       },
     );
@@ -1308,22 +1389,24 @@ class AreaCard extends HTMLElement {
   private pinsReordered(areaId: string, nextOrder: readonly string[], nextSolo?: readonly string[]): void {
     const hass = this._hass;
     if (!hass || this.boundAreaId() !== areaId) return;
-    const next = reorderPins(this.effectivePins(areaId), nextOrder, nextSolo);
+    const instanceId = this.resolvedInstanceId();
+    const stateKey = scopedStateId(areaId, instanceId);
+    const next = reorderPins(this.effectivePins(areaId, instanceId), nextOrder, nextSolo);
     const seq = (this.pendingPinSeq += 1);
-    this.pendingPins.set(areaId, { pins: next, seq });
-    this.syncPinnedRow(hass, areaId);
+    this.pendingPins.set(stateKey, { pins: next, seq });
+    this.syncPinnedRow(hass, areaId, instanceId);
     this.applyAreaEdit();
-    void saveAreaPins(hass, areaId, next).then(
+    void saveAreaPins(hass, areaId, next, instanceId).then(
       () => {
-        if (this.pendingPins.get(areaId)?.seq === seq) this.pendingPins.delete(areaId);
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
-        this.syncPinnedRow(hass, areaId);
+        if (this.pendingPins.get(stateKey)?.seq === seq) this.pendingPins.delete(stateKey);
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
+        this.syncPinnedRow(hass, areaId, instanceId);
         this.applyAreaEdit();
       },
       () => {
-        if (this.pendingPins.get(areaId)?.seq === seq) this.pendingPins.delete(areaId);
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
-        this.syncPinnedRow(hass, areaId);
+        if (this.pendingPins.get(stateKey)?.seq === seq) this.pendingPins.delete(stateKey);
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
+        this.syncPinnedRow(hass, areaId, instanceId);
         this.applyAreaEdit();
       },
     );
@@ -1332,21 +1415,23 @@ class AreaCard extends HTMLElement {
   private sectionReordered(areaId: string, draggedId: string, scopeIds: readonly string[]): void {
     const hass = this._hass;
     if (!hass || this.boundAreaId() !== areaId) return;
+    const instanceId = this.resolvedInstanceId();
+    const stateKey = scopedStateId(areaId, instanceId);
     const scope = this.entityScopes.get(draggedId);
     if (!scope) return;
-    const next = setScopeEntityOrder(this.effectiveEntityOrder(areaId), scope, scopeIds);
+    const next = setScopeEntityOrder(this.effectiveEntityOrder(areaId, instanceId), scope, scopeIds);
     const seq = (this.pendingOrderSeq += 1);
-    this.pendingEntityOrder.set(areaId, { order: next, seq });
+    this.pendingEntityOrder.set(stateKey, { order: next, seq });
     this.schedule();
-    void saveAreaEntityOrder(hass, areaId, next).then(
+    void saveAreaEntityOrder(hass, areaId, next, instanceId).then(
       () => {
-        if (this.pendingEntityOrder.get(areaId)?.seq === seq) this.pendingEntityOrder.delete(areaId);
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
+        if (this.pendingEntityOrder.get(stateKey)?.seq === seq) this.pendingEntityOrder.delete(stateKey);
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
         this.schedule();
       },
       () => {
-        if (this.pendingEntityOrder.get(areaId)?.seq === seq) this.pendingEntityOrder.delete(areaId);
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
+        if (this.pendingEntityOrder.get(stateKey)?.seq === seq) this.pendingEntityOrder.delete(stateKey);
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
         this.schedule();
       },
     );
@@ -1372,20 +1457,20 @@ class AreaCard extends HTMLElement {
     return this.pinnedEl;
   }
 
-  private syncPinnedRow(hass: ClassifierHass, areaId: string): void {
-    const bgMode = cachedAreaBackground(areaId);
+  private syncPinnedRow(hass: ClassifierHass, areaId: string, instanceId = this.resolvedInstanceId()): void {
+    const bgMode = cachedAreaBackground(areaId, instanceId);
     this.resolvedLightTint =
       bgMode.mode === "light-tint" ? averageLightColor(this.lightIds, hass.states ?? {}) : null;
-    const shown = this.resolveCollapsedPicture(hass, areaId);
-    this.syncCameraVideo(hass, areaId);
+    const shown = this.resolveCollapsedPicture(hass, areaId, instanceId);
+    this.syncCameraVideo(hass, areaId, instanceId);
     const host = this.pinnedHost();
     const now = Date.now();
-    const pins = this.effectivePins(areaId);
+    const pins = this.effectivePins(areaId, instanceId);
     const visible = visiblePinnedIds(
       pins,
       (id) => hass.states?.[id]?.state,
       this.pinSticky,
-      areaId,
+      scopedStateId(areaId, instanceId),
       now,
     );
     this.pinSticky = visible.sticky;
@@ -1456,7 +1541,7 @@ class AreaCard extends HTMLElement {
     applyPinnedHostStyle(host);
     this.syncButtonGap(true);
     this.syncPicturePlacement(true);
-    this.paintBatteries(cachedBatteryMode(areaId));
+    this.paintBatteries(cachedBatteryMode(areaId, instanceId));
     syncEntityEditControls(host, hass, {
       editing: false,
       disabled: Boolean(this._config?.demo),
@@ -1520,7 +1605,7 @@ class AreaCard extends HTMLElement {
     if (!this.pinnedRowsVisible) return null;
     const areaId = this.boundAreaId();
     if (!areaId) return null;
-    if (cachedAreaBackground(areaId).mode !== "light-tint") return null;
+    if (cachedAreaBackground(areaId, this.resolvedInstanceId()).mode !== "light-tint") return null;
     return this.resolvedLightTint;
   }
 
@@ -1595,8 +1680,12 @@ class AreaCard extends HTMLElement {
    * The first camera in area order wins. No still, or a still that fails to
    * load, leaves the area picture in place.
    */
-  private resolveCollapsedPicture(hass: ClassifierHass, areaId: string): string | null {
-    const bgMode = cachedAreaBackground(areaId);
+  private resolveCollapsedPicture(
+    hass: ClassifierHass,
+    areaId: string,
+    instanceId = this.resolvedInstanceId(),
+  ): string | null {
+    const bgMode = cachedAreaBackground(areaId, instanceId);
     if (bgMode.mode === "light-tint") {
       this.heldCamera = null;
       return null;
@@ -1681,8 +1770,12 @@ class AreaCard extends HTMLElement {
   }
 
   /** Start the chosen camera's muted HLS video, or leave the still in place. */
-  private syncCameraVideo(hass: ClassifierHass, areaId: string): void {
-    const chosen = backgroundCameraId(cachedAreaBackground(areaId), this.cameraOrder);
+  private syncCameraVideo(
+    hass: ClassifierHass,
+    areaId: string,
+    instanceId = this.resolvedInstanceId(),
+  ): void {
+    const chosen = backgroundCameraId(cachedAreaBackground(areaId, instanceId), this.cameraOrder);
     if (!chosen || !cameraSupportsStream(hass.states?.[chosen])) {
       this.stopCameraVideo();
       return;
@@ -2092,23 +2185,26 @@ class AreaCard extends HTMLElement {
     const hass = this._hass;
     const areaId = this.boundAreaId();
     if (!hass || !areaId) return;
-    const shown = this.batteryWanted ?? cachedBatteryMode(areaId);
+    const instanceId = this.resolvedInstanceId();
+    const stateKey = scopedStateId(areaId, instanceId);
+    const shown =
+      this.batteryWanted?.key === stateKey ? this.batteryWanted.mode : cachedBatteryMode(areaId, instanceId);
     if (shown === mode) {
       this.paintBatteries(mode);
       return;
     }
-    this.batteryWanted = mode;
+    this.batteryWanted = { key: stateKey, mode };
     this.paintBatteries(mode);
-    void saveBatteryMode(hass, areaId, mode).then(
+    void saveBatteryMode(hass, areaId, mode, instanceId).then(
       () => {
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
-        if (this.batteryWanted === mode) this.batteryWanted = null;
-        this.paintBatteries(cachedBatteryMode(areaId));
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
+        if (this.batteryWanted?.key === stateKey && this.batteryWanted.mode === mode) this.batteryWanted = null;
+        this.paintBatteries(cachedBatteryMode(areaId, instanceId));
       },
       () => {
-        if (this._hass !== hass || this.boundAreaId() !== areaId) return;
-        if (this.batteryWanted === mode) this.batteryWanted = null;
-        this.paintBatteries(cachedBatteryMode(areaId));
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
+        if (this.batteryWanted?.key === stateKey && this.batteryWanted.mode === mode) this.batteryWanted = null;
+        this.paintBatteries(cachedBatteryMode(areaId, instanceId));
       },
     );
   }

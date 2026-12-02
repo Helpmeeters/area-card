@@ -1,3 +1,4 @@
+import { scopedStateId } from "./instance-scope";
 import type { AreaSections, ClassifierHass, DeviceEntry, EntityState, RegistryEntry } from "./sections";
 
 export type HelperGroupType = "light" | "binary_sensor" | "switch" | "cover" | "media_player" | "lock";
@@ -34,8 +35,8 @@ export type AreaGroupIgnores = Record<string, string>;
 
 export const GROUP_IGNORE_KEY_PREFIX = "area-card-group-ignore:";
 
-export function groupIgnoreKey(areaId: string): string {
-  return `${GROUP_IGNORE_KEY_PREFIX}${areaId}`;
+export function groupIgnoreKey(areaId: string, instanceId?: string): string {
+  return `${GROUP_IGNORE_KEY_PREFIX}${scopedStateId(areaId, instanceId)}`;
 }
 
 export function parseGroupIgnores(raw: unknown): AreaGroupIgnores {

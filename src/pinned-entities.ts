@@ -1,4 +1,5 @@
 import { CAMERA_ROW_TAG } from "./camera-detections";
+import { scopedStateId } from "./instance-scope";
 
 /**
  * Parsing and serialization stay pure. Persistence is Home Assistant frontend
@@ -15,8 +16,8 @@ function isWrapperType(type: unknown): boolean {
   return type === LIGHT_ROW || type === CAMERA_ROW || type === DEVICE_ROW;
 }
 
-export function pinnedKey(areaId: string): string {
-  return `${PINNED_KEY_PREFIX}${areaId}`;
+export function pinnedKey(areaId: string, instanceId?: string): string {
+  return `${PINNED_KEY_PREFIX}${scopedStateId(areaId, instanceId)}`;
 }
 
 export type PinMode = "hidden" | "always" | "when-on" | "chip";

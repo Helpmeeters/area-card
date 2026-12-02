@@ -1,3 +1,5 @@
+import { parseInstanceId, scopedStateId } from "./instance-scope";
+
 /**
  * Bubble's standalone popup takes the nearest `hui-card` out of the layout
  * while it is open (`position: absolute`) and hides that row when it closes
@@ -12,19 +14,22 @@ export interface FloorRuntimeConfig {
   type: typeof BUBBLE_SHARED_STACK_TYPE;
   sortByPresence: boolean;
   collapsedAreas: number;
+  instanceId?: string;
 }
 
 export function floorRuntimeConfig(
   floor: string,
-  options?: { sortByPresence?: boolean; collapsedAreas?: number },
+  options?: { sortByPresence?: boolean; collapsedAreas?: number; instanceId?: unknown },
 ): FloorRuntimeConfig {
   const sortByPresence = parseFloorSortByPresence(options?.sortByPresence, true);
   const collapsedAreas = parseFloorCollapsedAreas(options?.collapsedAreas, 0);
+  const instanceId = parseInstanceId(options?.instanceId);
   return {
     floor,
     type: BUBBLE_SHARED_STACK_TYPE,
     sortByPresence,
     collapsedAreas,
+    ...(instanceId ? { instanceId } : {}),
   };
 }
 
@@ -32,16 +37,16 @@ export const FLOOR_EXPANDED_KEY_PREFIX = "area-card-floor-expanded:";
 export const FLOOR_COLLAPSED_AREAS_KEY_PREFIX = "area-card-floor-collapsed-areas:";
 export const FLOOR_SORT_BY_PRESENCE_KEY_PREFIX = "area-card-floor-sort-presence:";
 
-export function floorExpandedKey(floorId: string): string {
-  return `${FLOOR_EXPANDED_KEY_PREFIX}${floorId}`;
+export function floorExpandedKey(floorId: string, instanceId?: string): string {
+  return `${FLOOR_EXPANDED_KEY_PREFIX}${scopedStateId(floorId, instanceId)}`;
 }
 
-export function floorCollapsedAreasKey(floorId: string): string {
-  return `${FLOOR_COLLAPSED_AREAS_KEY_PREFIX}${floorId}`;
+export function floorCollapsedAreasKey(floorId: string, instanceId?: string): string {
+  return `${FLOOR_COLLAPSED_AREAS_KEY_PREFIX}${scopedStateId(floorId, instanceId)}`;
 }
 
-export function floorSortByPresenceKey(floorId: string): string {
-  return `${FLOOR_SORT_BY_PRESENCE_KEY_PREFIX}${floorId}`;
+export function floorSortByPresenceKey(floorId: string, instanceId?: string): string {
+  return `${FLOOR_SORT_BY_PRESENCE_KEY_PREFIX}${scopedStateId(floorId, instanceId)}`;
 }
 
 export function parseFloorCollapsedAreas(value: unknown, fallback = 0): number {

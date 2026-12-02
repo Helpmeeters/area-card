@@ -32,10 +32,23 @@ import { isCreatableSection } from "./section-add";
 import { applyChipPins, classifyArea, type AreaSections, type ClassifierHass } from "./sections";
 import { PINNED_KEY_PREFIX } from "./pinned-entities";
 import {
+  createInstanceId,
+  floorChildAreaScope,
+  isInCardPreview,
+  isLocalDevElement,
+  registerCardInstance,
+  resolveCardInstanceScope,
+  splitScopedStateId,
+  unregisterCardInstance,
+  type ResolvedInstanceScope,
+} from "./instance-scope";
+import {
   cachedFloorCollapsedAreas,
   cachedFloorExpanded,
   cachedFloorSortByPresence,
   cachedPins,
+  claimLegacyAreaState,
+  claimLegacyFloorState,
   ensureUserData,
   saveFloorCollapsedAreas,
   saveFloorExpanded,
@@ -46,6 +59,7 @@ import {
 type AreaCardElement = HTMLElement & {
   hass?: ClassifierHass;
   setConfig?: (config: Record<string, unknown>) => void;
+  setInheritedScope?: (scope: string, explicit: boolean) => void;
 };
 
 const CONFIG_FORM = {
@@ -76,6 +90,8 @@ class FloorCard extends HTMLElement {
   private renderedFloor?: string;
   private renderedAreas?: string;
   private renderedHide?: string;
+  private renderedAreaScope?: string;
+  private inheritedScope?: ResolvedInstanceScope;
   private running = false;
   private queued = false;
   private unsubscribeUserData?: () => void;
@@ -84,9 +100,9 @@ class FloorCard extends HTMLElement {
     return CONFIG_FORM;
   }
 
-  static getStubConfig(hass?: ClassifierHass): { floor: string } {
+  static getStubConfig(hass?: ClassifierHass): { floor: string; instance_id: string } {
     const first = hass?.floors ? Object.keys(hass.floors)[0] : undefined;
-    return { floor: first || "floor" };
+    return { floor: first || "floor", instance_id: createInstanceId() };
   }
 
   getConfigForm(): typeof CONFIG_FORM {
@@ -109,10 +125,19 @@ class FloorCard extends HTMLElement {
     return { columns: "full", rows: "auto" };
   }
 
+  setInheritedScope(scope: string, explicit: boolean): void {
+    const prev = this.inheritedScope;
+    if (prev && prev.scope === scope && prev.explicit === explicit) return;
+    this.inheritedScope = { scope, explicit };
+    if (this.isConnected) this.syncInstanceRegistration();
+    this.schedule();
+  }
+
   setConfig(config: {
     floor?: unknown;
     sort_by_presence?: unknown;
     collapsed_areas?: unknown;
+    instance_id?: unknown;
   }): void {
     if (!config || typeof config.floor !== "string" || config.floor.trim() === "") {
       throw new Error("Floor is required");
@@ -133,12 +158,45 @@ class FloorCard extends HTMLElement {
       this.renderedFloor = undefined;
       this.renderedAreas = undefined;
       this.renderedHide = undefined;
+      this.renderedAreaScope = undefined;
     }
     this._config = floorRuntimeConfig(config.floor, {
       sortByPresence: typeof config.sort_by_presence === "boolean" ? config.sort_by_presence : undefined,
       collapsedAreas: typeof config.collapsed_areas === "number" ? config.collapsed_areas : undefined,
+      instanceId: config.instance_id,
     });
+    if (this.isConnected) this.syncInstanceRegistration();
     this.schedule();
+  }
+
+  private resolvedFloorInstance(): ResolvedInstanceScope {
+    return resolveCardInstanceScope(this, {
+      kind: "floor",
+      targetId: this._config?.floor || "floor",
+      explicitInstanceId: this._config?.instanceId,
+      inheritedScope: this.inheritedScope,
+    });
+  }
+
+  private resolvedAreaScope(floorInstance: ResolvedInstanceScope): string {
+    return floorChildAreaScope(floorInstance.scope, floorInstance.explicit, Boolean(this.inheritedScope));
+  }
+
+  private syncInstanceRegistration(): void {
+    const floorId = this._config?.floor;
+    if (!this.isConnected || !floorId) {
+      unregisterCardInstance(this);
+      return;
+    }
+    registerCardInstance(this, {
+      kind: "floor",
+      targetId: floorId,
+      explicitScope: this.inheritedScope ? this.inheritedScope.scope : this._config?.instanceId,
+      inherited: Boolean(this.inheritedScope),
+      onPeerChange: () => {
+        if (this.isConnected) this.schedule();
+      },
+    });
   }
 
   get hass(): ClassifierHass | undefined {
@@ -152,33 +210,39 @@ class FloorCard extends HTMLElement {
 
   connectedCallback(): void {
     this.style.display = "block";
+    this.syncInstanceRegistration();
     this.unsubscribeUserData?.();
     this.unsubscribeUserData = subscribeUserData((key: string) => {
       const floorId = this._config?.floor;
       if (!floorId) return;
-      if (key === floorExpandedKey(floorId)) {
-        this._expanded = cachedFloorExpanded(floorId);
+      const floorInstance = this.resolvedFloorInstance();
+      const floorScope = floorInstance.scope;
+      const areaScope = this.resolvedAreaScope(floorInstance);
+      if (key === floorExpandedKey(floorId, floorScope)) {
+        this._expanded = cachedFloorExpanded(floorId, floorScope);
         if (!this.headerEl) return;
         this.syncChevron();
         this.syncBody();
-      } else if (key === floorCollapsedAreasKey(floorId)) {
-        this._collapsedAreas = cachedFloorCollapsedAreas(floorId) ?? this._config?.collapsedAreas ?? 0;
+      } else if (key === floorCollapsedAreasKey(floorId, floorScope)) {
+        this._collapsedAreas = cachedFloorCollapsedAreas(floorId, floorScope) ?? this._config?.collapsedAreas ?? 0;
         if (!this.headerEl) return;
         this.syncOptionsButton(this.areaEls.size);
         this.syncBody();
-      } else if (key === floorSortByPresenceKey(floorId)) {
-        this._sortByPresence = cachedFloorSortByPresence(floorId) ?? this._config?.sortByPresence ?? true;
+      } else if (key === floorSortByPresenceKey(floorId, floorScope)) {
+        this._sortByPresence = cachedFloorSortByPresence(floorId, floorScope) ?? this._config?.sortByPresence ?? true;
         if (!this.headerEl) return;
         this.syncOptionsButton(this.areaEls.size);
         this.schedule();
       } else if (key.startsWith(PINNED_KEY_PREFIX)) {
-        this.schedule();
+        const { instanceId } = splitScopedStateId(key.slice(PINNED_KEY_PREFIX.length));
+        if (instanceId === areaScope) this.schedule();
       }
     });
     this.schedule();
   }
 
   disconnectedCallback(): void {
+    unregisterCardInstance(this);
     this.unsubscribeUserData?.();
     this.unsubscribeUserData = undefined;
     this.fitObserver?.disconnect();
@@ -210,15 +274,32 @@ class FloorCard extends HTMLElement {
 
     const hass = this._hass;
     const floorId = this._config.floor;
+    this.syncInstanceRegistration();
+    const floorInstance = this.resolvedFloorInstance();
+    const floorScope = floorInstance.scope;
+    const areaScope = this.resolvedAreaScope(floorInstance);
+    const same = () =>
+      this._hass === hass &&
+      this._config?.floor === floorId &&
+      this.resolvedFloorInstance().scope === floorScope;
     await ensureUserData(hass);
-    if (this._hass !== hass || this._config?.floor !== floorId) return;
-    this._expanded = cachedFloorExpanded(floorId);
-    this._collapsedAreas = cachedFloorCollapsedAreas(floorId) ?? this._config.collapsedAreas;
-    this._sortByPresence = cachedFloorSortByPresence(floorId) ?? this._config.sortByPresence;
+    if (!same()) return;
+    const canClaimLegacy = !floorInstance.explicit && !isLocalDevElement(this) && !isInCardPreview(this);
+    if (canClaimLegacy) {
+      await claimLegacyFloorState(hass, floorId, floorScope);
+      if (!same()) return;
+    }
+    this._expanded = cachedFloorExpanded(floorId, floorScope);
+    this._collapsedAreas = cachedFloorCollapsedAreas(floorId, floorScope) ?? this._config.collapsedAreas;
+    this._sortByPresence = cachedFloorSortByPresence(floorId, floorScope) ?? this._config.sortByPresence;
     const { name, icon } = floorDisplay(hass, floorId);
     const areas = areasOnFloor(hass, floorId, this._sortByPresence);
+    if (canClaimLegacy && areas.length > 0) {
+      await Promise.all(areas.map((area) => claimLegacyAreaState(hass, area.areaId, areaScope)));
+      if (!same()) return;
+    }
     const classified = areas.map((area) =>
-      applyChipPins(classifyArea(hass, area.areaId), cachedPins(area.areaId).chip, hass.states ?? {}),
+      applyChipPins(classifyArea(hass, area.areaId), cachedPins(area.areaId, areaScope).chip, hass.states ?? {}),
     );
     const climate = floorClimateSummary(classified, hass.states ?? {});
     const hideList = computeFloorHide(classified);
@@ -230,10 +311,11 @@ class FloorCard extends HTMLElement {
         return sectionRollups(visible, hass.states ?? {}, disabled);
       }),
     );
-    if (this._hass !== hass || this._config?.floor !== floorId) return;
+    if (!same()) return;
 
     const areasKey = areas.map((a) => a.areaId).join(",");
     const hideKey = hideList.join(",");
+    const areaScopeKey = `${areaScope}|${floorInstance.explicit ? "1" : "0"}`;
     const dots = floorDotRow(slots, groups);
     const presenceInfo = hideList.includes("occupancy")
       ? { hasSensors: false, occupied: false, lastChangedMs: null }
@@ -267,15 +349,18 @@ class FloorCard extends HTMLElement {
 
     // Rebuild area list when membership or order changes
     if (this.renderedAreas !== areasKey) {
-      this.syncAreaCards(areas, hass, hideList);
+      this.syncAreaCards(areas, hass, hideList, areaScope, floorInstance.explicit);
       this.renderedAreas = areasKey;
       this.renderedHide = hideKey;
-    } else if (this.renderedHide !== hideKey) {
-      // Area list unchanged but hidden sections changed — update configs only
+      this.renderedAreaScope = areaScopeKey;
+    } else if (this.renderedHide !== hideKey || this.renderedAreaScope !== areaScopeKey) {
+      // Area list unchanged but hidden sections or scope changed — update child configs
       for (const [areaId, el] of this.areaEls) {
+        el.setInheritedScope?.(areaScope, floorInstance.explicit);
         el.setConfig?.({ area: areaId, hide_sections: hideList });
       }
       this.renderedHide = hideKey;
+      this.renderedAreaScope = areaScopeKey;
     }
 
     this.syncBody();
@@ -402,8 +487,9 @@ class FloorCard extends HTMLElement {
         const hass = this._hass;
         const floorId = this._config?.floor;
         if (!hass || !floorId) return;
-        void saveFloorCollapsedAreas(hass, floorId, next).then(() => {
-          if (this._config?.floor !== floorId) return;
+        const floorScope = this.resolvedFloorInstance().scope;
+        void saveFloorCollapsedAreas(hass, floorId, next, floorScope).then(() => {
+          if (this._config?.floor !== floorId || this.resolvedFloorInstance().scope !== floorScope) return;
           this._collapsedAreas = next;
           this.syncOptionsButton(this.areaEls.size);
           this.syncBody();
@@ -413,8 +499,9 @@ class FloorCard extends HTMLElement {
         const hass = this._hass;
         const floorId = this._config?.floor;
         if (!hass || !floorId) return;
-        void saveFloorSortByPresence(hass, floorId, next).then(() => {
-          if (this._config?.floor !== floorId) return;
+        const floorScope = this.resolvedFloorInstance().scope;
+        void saveFloorSortByPresence(hass, floorId, next, floorScope).then(() => {
+          if (this._config?.floor !== floorId || this.resolvedFloorInstance().scope !== floorScope) return;
           this._sortByPresence = next;
           this.syncOptionsButton(this.areaEls.size);
           this.schedule();
@@ -612,7 +699,13 @@ class FloorCard extends HTMLElement {
     }
   }
 
-  private syncAreaCards(areas: AreaRef[], hass: ClassifierHass, hideList: RollupId[]): void {
+  private syncAreaCards(
+    areas: AreaRef[],
+    hass: ClassifierHass,
+    hideList: RollupId[],
+    areaScope: string,
+    explicit: boolean,
+  ): void {
     const nextEls = new Map<string, AreaCardElement>();
     const fragment = document.createDocumentFragment();
 
@@ -621,6 +714,7 @@ class FloorCard extends HTMLElement {
       if (!el) {
         el = document.createElement("area-card") as AreaCardElement;
       }
+      el.setInheritedScope?.(areaScope, explicit);
       el.setConfig?.({ area: areaId, hide_sections: hideList });
       nextEls.set(areaId, el);
       fragment.appendChild(el);
@@ -648,10 +742,11 @@ class FloorCard extends HTMLElement {
     const hass = this._hass;
     const floorId = this._config?.floor;
     if (!hass || !floorId) return;
+    const floorScope = this.resolvedFloorInstance().scope;
     const next = !this._expanded;
-    void saveFloorExpanded(hass, floorId, next).then(
+    void saveFloorExpanded(hass, floorId, next, floorScope).then(
       () => {
-        if (this._config?.floor !== floorId) return;
+        if (this._config?.floor !== floorId || this.resolvedFloorInstance().scope !== floorScope) return;
         this._expanded = next;
         this.syncChevron();
         this.syncBody();

@@ -105,9 +105,19 @@ describe("demo config", () => {
     assert.equal(parsed.area, "");
     assert.deepEqual(parsed.hide_sections, ["lights"]);
     assert.equal(parseAreaConfig({ area: "office", demo: true }).area, "office");
+    assert.equal(parseAreaConfig({ area: "office", instance_id: "  dash-1  " }).instance_id, "dash-1");
+    assert.equal(parseAreaConfig({ area: "office", instance_id: "   " }).instance_id, undefined);
+    assert.throws(() => parseAreaConfig({ area: "office", instance_id: 42 }), /instance_id must be a string/);
     assert.throws(() => parseAreaConfig({}), /Area is required/);
     assert.throws(() => parseAreaConfig({ demo: false }), /Area is required/);
     assert.throws(() => parseAreaConfig({ demo: "true" }), /Area is required/);
+
+    const customHashView = presentArea(parseAreaConfig({ demo: true }), {}, { popupHash: "#area-demo-2" });
+    assert.equal(customHashView.popup.hash, "#area-demo-2");
+    assert.equal(
+      (customHashView.button.tap_action as { navigation_path?: string }).navigation_path,
+      "#area-demo-2",
+    );
   });
 
   it("renders every section from the demo dataset", () => {

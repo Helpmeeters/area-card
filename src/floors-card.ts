@@ -1,24 +1,35 @@
 import { floorsSortedByPresence } from "./floors";
+import {
+  createInstanceId,
+  parseInstanceId,
+  registerCardInstance,
+  resolveCardInstanceScope,
+  unregisterCardInstance,
+  type ResolvedInstanceScope,
+} from "./instance-scope";
 import type { ClassifierHass } from "./sections";
 
 type FloorCardElement = HTMLElement & {
   hass?: ClassifierHass;
   setConfig(config: { floor: string; sort_by_presence?: boolean; collapsed_areas?: number }): void;
+  setInheritedScope?: (scope: string, explicit: boolean) => void;
 };
 
 class FloorsCard extends HTMLElement {
   private configured = false;
   private sortByPresence = true;
   private collapsedAreas = 0;
+  private explicitInstanceId?: string;
   private _hass?: ClassifierHass;
   private floorEls = new Map<string, FloorCardElement>();
   private listEl?: HTMLElement;
   private renderedFloors?: string;
+  private renderedScopeKey?: string;
   private running = false;
   private queued = false;
 
-  static getStubConfig(): Record<string, never> {
-    return {};
+  static getStubConfig(): { instance_id: string } {
+    return { instance_id: createInstanceId() };
   }
 
   createRenderRoot(): HTMLElement {
@@ -37,15 +48,23 @@ class FloorsCard extends HTMLElement {
     if (!config || typeof config !== "object") {
       throw new Error("Invalid configuration");
     }
-    const raw = config as { sort_by_presence?: unknown; collapsed_areas?: unknown };
+    const raw = config as {
+      sort_by_presence?: unknown;
+      collapsed_areas?: unknown;
+      instance_id?: unknown;
+    };
     this.sortByPresence = typeof raw.sort_by_presence === "boolean" ? raw.sort_by_presence : true;
     const rawCollapsed = raw.collapsed_areas;
     this.collapsedAreas =
       typeof rawCollapsed === "number" && Number.isFinite(rawCollapsed)
         ? Math.max(0, Math.floor(rawCollapsed))
         : 0;
+    this.explicitInstanceId = parseInstanceId(raw.instance_id);
     this.configured = true;
+    if (this.isConnected) this.syncInstanceRegistration();
+    const resolved = this.resolvedInstance();
     for (const [floorId, el] of this.floorEls) {
+      el.setInheritedScope?.(resolved.scope, resolved.explicit);
       el.setConfig({
         floor: floorId,
         sort_by_presence: this.sortByPresence,
@@ -53,6 +72,29 @@ class FloorsCard extends HTMLElement {
       });
     }
     this.schedule();
+  }
+
+  private resolvedInstance(): ResolvedInstanceScope {
+    return resolveCardInstanceScope(this, {
+      kind: "floors",
+      targetId: "all",
+      explicitInstanceId: this.explicitInstanceId,
+    });
+  }
+
+  private syncInstanceRegistration(): void {
+    if (!this.isConnected) {
+      unregisterCardInstance(this);
+      return;
+    }
+    registerCardInstance(this, {
+      kind: "floors",
+      targetId: "all",
+      explicitScope: this.explicitInstanceId,
+      onPeerChange: () => {
+        if (this.isConnected) this.schedule();
+      },
+    });
   }
 
   get hass(): ClassifierHass | undefined {
@@ -66,7 +108,12 @@ class FloorsCard extends HTMLElement {
 
   connectedCallback(): void {
     this.style.display = "block";
+    this.syncInstanceRegistration();
     this.schedule();
+  }
+
+  disconnectedCallback(): void {
+    unregisterCardInstance(this);
   }
 
   private schedule(): void {
@@ -93,20 +140,24 @@ class FloorsCard extends HTMLElement {
     if (!this.configured || !this._hass) return;
 
     const hass = this._hass;
+    this.syncInstanceRegistration();
+    const resolved = this.resolvedInstance();
+    const scopeKey = `${resolved.scope}|${resolved.explicit ? "1" : "0"}`;
     const ids = floorsSortedByPresence(hass, this.sortByPresence);
     // The floor registry has not arrived. Draw nothing.
     if (ids === undefined) return;
 
     const key = ids.join(",");
-    if (this.renderedFloors !== key) {
+    if (this.renderedFloors !== key || this.renderedScopeKey !== scopeKey) {
       if (ids.length === 0) {
         this.clearFloors();
         this.showEmpty();
       } else {
         this.querySelector("[data-floors-card-empty]")?.remove();
-        this.syncFloorCards(ids);
+        this.syncFloorCards(ids, resolved);
       }
       this.renderedFloors = key;
+      this.renderedScopeKey = scopeKey;
     }
 
     for (const el of this.floorEls.values()) {
@@ -116,7 +167,7 @@ class FloorsCard extends HTMLElement {
     this.querySelector("[data-floors-card-error]")?.remove();
   }
 
-  private syncFloorCards(ids: string[]): void {
+  private syncFloorCards(ids: string[], resolved: ResolvedInstanceScope): void {
     if (!this.listEl) {
       this.listEl = document.createElement("div");
       this.listEl.style.cssText = "display:flex;flex-direction:column;gap:8px";
@@ -130,11 +181,14 @@ class FloorsCard extends HTMLElement {
       let el = this.floorEls.get(floorId);
       if (!el) {
         el = document.createElement("floor-card") as FloorCardElement;
+        el.setInheritedScope?.(resolved.scope, resolved.explicit);
         el.setConfig({
           floor: floorId,
           sort_by_presence: this.sortByPresence,
           collapsed_areas: this.collapsedAreas,
         });
+      } else {
+        el.setInheritedScope?.(resolved.scope, resolved.explicit);
       }
       nextEls.set(floorId, el);
       // Move keepers out of the live list before dropping nodes, so a reorder

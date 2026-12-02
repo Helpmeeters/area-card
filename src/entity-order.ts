@@ -1,9 +1,10 @@
+import { scopedStateId } from "./instance-scope";
 import type { AreaSections } from "./sections";
 
 export const ENTITY_ORDER_KEY_PREFIX = "area-card-order:";
 
-export function entityOrderKey(areaId: string): string {
-  return `${ENTITY_ORDER_KEY_PREFIX}${areaId}`;
+export function entityOrderKey(areaId: string, instanceId?: string): string {
+  return `${ENTITY_ORDER_KEY_PREFIX}${scopedStateId(areaId, instanceId)}`;
 }
 
 /** Map from section or device-group scope key to ordered entity ids. */

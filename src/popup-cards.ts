@@ -36,6 +36,8 @@ export interface PopupLayout {
   literalState?: boolean;
   entityOrder?: AreaEntityOrder;
   lightTint?: RgbColor | null;
+  /** Optional popup hash override (defaults to `areaHash(areaId)`). */
+  popupHash?: string;
 }
 
 interface RowLayout {
@@ -68,7 +70,7 @@ export function buildPopupConfig(
   const config: Record<string, unknown> = {
     type: BUBBLE_CARD_TYPE,
     card_type: "pop-up",
-    hash: areaHash(areaId),
+    hash: layout?.popupHash ?? areaHash(areaId),
     name,
     icon,
     bg_blur: 15,

@@ -15,6 +15,7 @@ export function mushroomCardType(name: string): string {
   return `custom:area-card-mushroom-${name}`;
 }
 
-export function areaHash(areaId: string): string {
-  return `#area-${areaId}`;
+export function areaHash(areaId: string, suffix?: string): string {
+  const clean = suffix?.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return clean ? `#area-${areaId}-${clean}` : `#area-${areaId}`;
 }

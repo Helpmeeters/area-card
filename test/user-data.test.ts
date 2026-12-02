@@ -8,19 +8,26 @@ import {
 import { pinnedKey, serializeAreaPins, type AreaPins } from "../src/pinned-entities";
 import type { ClassifierHass } from "../src/sections";
 import {
+  INSTANCE_MIGRATIONS_KEY,
   backgroundModeKey,
   batteryModeKey,
   cachedAreaBackground,
   cachedBatteryMode,
+  cachedEntityOrder,
   cachedFloorCollapsedAreas,
   cachedFloorExpanded,
   cachedFloorSortByPresence,
   cachedGroupIgnores,
+  cachedInstanceMigrations,
   cachedPins,
+  claimLegacyAreaState,
+  claimLegacyFloorState,
   ensureUserData,
+  entityOrderKey,
   groupIgnoreKey,
   resetUserDataForTests,
   saveAreaBackground,
+  saveAreaEntityOrder,
   saveAreaGroupIgnores,
   saveAreaPins,
   saveBatteryMode,
@@ -623,5 +630,179 @@ describe("frontend user data", { concurrency: 1 }, () => {
 
     harness.emit({});
     assert.deepEqual(cachedGroupIgnores("office"), {});
+  });
+
+  it("isolates state across different card instances for the same area and floor", async () => {
+    const harness = createHarness();
+    const pending = ensureUserData(harness.hass);
+    harness.emit({
+      [pinnedKey("kitchen", "dash-a")]: ["light.kitchen"],
+      [backgroundModeKey("kitchen", "dash-a")]: { mode: "area-picture" },
+      [batteryModeKey("kitchen", "dash-a")]: "yellow",
+      [entityOrderKey("kitchen", "dash-a")]: { lights: ["light.b", "light.a"] },
+      [groupIgnoreKey("kitchen", "dash-a")]: { lights: "light.a,light.b|" },
+      [floorExpandedKey("down", "dash-a")]: false,
+      [floorCollapsedAreasKey("down", "dash-a")]: 2,
+      [floorSortByPresenceKey("down", "dash-a")]: false,
+    });
+    await pending;
+
+    assert.deepEqual(cachedPins("kitchen", "dash-a").always, ["light.kitchen"]);
+    assert.deepEqual(cachedPins("kitchen", "dash-b"), emptyPins());
+    assert.deepEqual(cachedAreaBackground("kitchen", "dash-a"), { mode: "area-picture" });
+    assert.deepEqual(cachedAreaBackground("kitchen", "dash-b"), { mode: "light-tint" });
+    assert.equal(cachedBatteryMode("kitchen", "dash-a"), "yellow");
+    assert.equal(cachedBatteryMode("kitchen", "dash-b"), "off");
+    assert.deepEqual(cachedEntityOrder("kitchen", "dash-a"), { lights: ["light.b", "light.a"] });
+    assert.deepEqual(cachedEntityOrder("kitchen", "dash-b"), {});
+    assert.deepEqual(cachedGroupIgnores("kitchen", "dash-a"), { lights: "light.a,light.b|" });
+    assert.deepEqual(cachedGroupIgnores("kitchen", "dash-b"), {});
+    assert.equal(cachedFloorExpanded("down", "dash-a"), false);
+    assert.equal(cachedFloorExpanded("down", "dash-b"), true);
+    assert.equal(cachedFloorCollapsedAreas("down", "dash-a"), 2);
+    assert.equal(cachedFloorCollapsedAreas("down", "dash-b"), undefined);
+    assert.equal(cachedFloorSortByPresence("down", "dash-a"), false);
+    assert.equal(cachedFloorSortByPresence("down", "dash-b"), undefined);
+
+    const heard: string[] = [];
+    const stop = subscribeUserData((key) => heard.push(key));
+    await saveAreaPins(
+      harness.hass,
+      "kitchen",
+      { always: ["switch.coffee"], whenOn: [], background: [] },
+      "dash-b",
+    );
+    await saveAreaEntityOrder(harness.hass, "kitchen", { lights: ["light.a"] }, "dash-b");
+    await saveFloorExpanded(harness.hass, "down", false, "dash-b");
+    stop();
+
+    assert.deepEqual(cachedPins("kitchen", "dash-a").always, ["light.kitchen"]);
+    assert.deepEqual(cachedPins("kitchen", "dash-b").always, ["switch.coffee"]);
+    assert.deepEqual(cachedEntityOrder("kitchen", "dash-a"), { lights: ["light.b", "light.a"] });
+    assert.deepEqual(cachedEntityOrder("kitchen", "dash-b"), { lights: ["light.a"] });
+    assert.deepEqual(heard, [
+      pinnedKey("kitchen", "dash-b"),
+      entityOrderKey("kitchen", "dash-b"),
+      floorExpandedKey("down", "dash-b"),
+    ]);
+  });
+
+  it("claims legacy unscoped area and floor state once for the first instance only", async () => {
+    const harness = createHarness();
+    const pending = ensureUserData(harness.hass);
+    harness.emit({
+      [pinnedKey("kitchen")]: ["light.kitchen", { id: "camera.kitchen", mode: "background" }],
+      [batteryModeKey("kitchen")]: "red",
+      [entityOrderKey("kitchen")]: { lights: ["light.b", "light.a"] },
+      [groupIgnoreKey("kitchen")]: { lights: "light.a,light.b|" },
+      [floorExpandedKey("down")]: false,
+      [floorCollapsedAreasKey("down")]: 3,
+      [floorSortByPresenceKey("down")]: false,
+    });
+    await pending;
+
+    // First instance claims legacy state
+    const claimedArea = await claimLegacyAreaState(harness.hass, "kitchen", "path:dynamic-home/home:floor");
+    const claimedFloor = await claimLegacyFloorState(harness.hass, "down", "path:dynamic-home/home");
+    assert.equal(claimedArea, true);
+    assert.equal(claimedFloor, true);
+
+    assert.deepEqual(cachedPins("kitchen", "path:dynamic-home/home:floor").always, ["light.kitchen"]);
+    assert.deepEqual(cachedAreaBackground("kitchen", "path:dynamic-home/home:floor"), {
+      mode: "camera",
+      entityId: "camera.kitchen",
+    });
+    assert.equal(cachedBatteryMode("kitchen", "path:dynamic-home/home:floor"), "red");
+    assert.deepEqual(cachedEntityOrder("kitchen", "path:dynamic-home/home:floor"), {
+      lights: ["light.b", "light.a"],
+    });
+    assert.deepEqual(cachedGroupIgnores("kitchen", "path:dynamic-home/home:floor"), {
+      lights: "light.a,light.b|",
+    });
+    assert.equal(cachedFloorExpanded("down", "path:dynamic-home/home"), false);
+    assert.equal(cachedFloorCollapsedAreas("down", "path:dynamic-home/home"), 3);
+    assert.equal(cachedFloorSortByPresence("down", "path:dynamic-home/home"), false);
+    assert.deepEqual(cachedInstanceMigrations(), {
+      "area:kitchen": "path:dynamic-home/home:floor",
+      "floor:down": "path:dynamic-home/home",
+    });
+
+    // Second instance on another dashboard does NOT inherit or re-claim legacy state
+    const callsBefore = harness.calls.length;
+    const secondArea = await claimLegacyAreaState(harness.hass, "kitchen", "path:tablet/home");
+    const secondFloor = await claimLegacyFloorState(harness.hass, "down", "path:tablet/home");
+    assert.equal(secondArea, false);
+    assert.equal(secondFloor, false);
+    assert.equal(harness.calls.length, callsBefore);
+    assert.deepEqual(cachedPins("kitchen", "path:tablet/home"), emptyPins());
+    assert.equal(cachedFloorExpanded("down", "path:tablet/home"), true);
+  });
+
+  it("serializes concurrent legacy claims across areas on a floor without clobbering the ledger", async () => {
+    const harness = createHarness();
+    const pending = ensureUserData(harness.hass);
+    harness.emit({
+      [pinnedKey("kitchen")]: ["light.kitchen"],
+      [pinnedKey("office")]: ["light.office"],
+      [pinnedKey("bedroom")]: ["light.bed"],
+    });
+    await pending;
+
+    const results = await Promise.all([
+      claimLegacyAreaState(harness.hass, "kitchen", "path:dynamic-home/home:floor"),
+      claimLegacyAreaState(harness.hass, "office", "path:dynamic-home/home:floor"),
+      claimLegacyAreaState(harness.hass, "bedroom", "path:dynamic-home/home:floor"),
+    ]);
+    assert.deepEqual(results, [true, true, true]);
+    assert.deepEqual(cachedInstanceMigrations(), {
+      "area:kitchen": "path:dynamic-home/home:floor",
+      "area:office": "path:dynamic-home/home:floor",
+      "area:bedroom": "path:dynamic-home/home:floor",
+    });
+    const lastMigrationWrite = harness.calls
+      .filter((c) => c.key === INSTANCE_MIGRATIONS_KEY)
+      .at(-1);
+    assert.deepEqual(lastMigrationWrite?.value, {
+      "area:kitchen": "path:dynamic-home/home:floor",
+      "area:office": "path:dynamic-home/home:floor",
+      "area:bedroom": "path:dynamic-home/home:floor",
+    });
+  });
+
+  it("does not record a migration claim when a legacy copy fails so the next visit retries", async () => {
+    const harness = createHarness();
+    const pending = ensureUserData(harness.hass);
+    harness.emit({
+      [pinnedKey("kitchen")]: ["light.kitchen"],
+    });
+    await pending;
+
+    harness.failSet = true;
+    const failed = await claimLegacyAreaState(harness.hass, "kitchen", "path:dynamic-home/home");
+    assert.equal(failed, false);
+    assert.deepEqual(cachedInstanceMigrations(), {});
+    assert.deepEqual(cachedPins("kitchen", "path:dynamic-home/home"), emptyPins());
+
+    harness.failSet = false;
+    const retried = await claimLegacyAreaState(harness.hass, "kitchen", "path:dynamic-home/home");
+    assert.equal(retried, true);
+    assert.deepEqual(cachedPins("kitchen", "path:dynamic-home/home").always, ["light.kitchen"]);
+    assert.deepEqual(cachedInstanceMigrations(), { "area:kitchen": "path:dynamic-home/home" });
+  });
+
+  it("does not overwrite existing scoped values during legacy claim", async () => {
+    const harness = createHarness();
+    const pending = ensureUserData(harness.hass);
+    harness.emit({
+      [pinnedKey("kitchen")]: ["light.legacy"],
+      [batteryModeKey("kitchen")]: "yellow",
+      [pinnedKey("kitchen", "path:dynamic-home/home")]: ["light.custom"],
+    });
+    await pending;
+
+    const claimed = await claimLegacyAreaState(harness.hass, "kitchen", "path:dynamic-home/home");
+    assert.equal(claimed, true);
+    assert.deepEqual(cachedPins("kitchen", "path:dynamic-home/home").always, ["light.custom"]);
+    assert.equal(cachedBatteryMode("kitchen", "path:dynamic-home/home"), "yellow");
   });
 });

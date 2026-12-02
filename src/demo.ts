@@ -1,5 +1,6 @@
 import { buildButtonConfig, type ButtonConfigInput, type PresenceBadge } from "./button-config";
 import { applyEntityOrderToSections, type AreaEntityOrder } from "./entity-order";
+import { parseInstanceId } from "./instance-scope";
 import { averageLightColor, type RgbColor } from "./light-tint";
 import { buildPopupConfig } from "./popup-cards";
 import { areaPresenceBadge } from "./presence";
@@ -51,6 +52,7 @@ export interface ParsedAreaConfig {
   hide_sections: RollupId[];
   demo: boolean;
   show_bermuda: boolean;
+  instance_id?: string;
 }
 
 export interface AreaContent {
@@ -76,6 +78,7 @@ export interface PresentAreaOptions {
   entityOrder?: AreaEntityOrder;
   chipPins?: readonly string[];
   keepChipSensorsInList?: boolean;
+  popupHash?: string;
 }
 
 export interface AreaPresentation {
@@ -124,7 +127,16 @@ export const AREA_CARD_CONFIG_FORM = {
 };
 
 export function parseAreaConfig(
-  config: { area?: unknown; hide_sections?: unknown; demo?: unknown; show_bermuda?: unknown } | null | undefined,
+  config:
+    | {
+        area?: unknown;
+        hide_sections?: unknown;
+        demo?: unknown;
+        show_bermuda?: unknown;
+        instance_id?: unknown;
+      }
+    | null
+    | undefined,
 ): ParsedAreaConfig {
   if (!config || typeof config !== "object") throw new Error("Area is required");
   const demo = config.demo === true;
@@ -133,11 +145,13 @@ export function parseAreaConfig(
   if (config.show_bermuda !== undefined && typeof config.show_bermuda !== "boolean") {
     throw new Error("show_bermuda must be a boolean");
   }
+  const instanceId = parseInstanceId(config.instance_id);
   return {
     area,
     hide_sections: parseHideSections(config.hide_sections),
     demo,
     show_bermuda: config.show_bermuda !== false,
+    ...(instanceId ? { instance_id: instanceId } : {}),
   };
 }
 
@@ -212,6 +226,7 @@ export function presentArea(
     disabledAutomations: disabled,
     alignDots: options.alignDots,
     formatEntityState: options.formatEntityState,
+    ...(options.popupHash ? { popupHash: options.popupHash } : {}),
   };
   return {
     content,
@@ -231,6 +246,7 @@ export function presentArea(
         literalState: config.demo,
         entityOrder: options.entityOrder,
         lightTint: options.popupLightTint !== undefined ? options.popupLightTint : lightTint,
+        ...(options.popupHash ? { popupHash: options.popupHash } : {}),
       },
     ),
     rollups: sectionRollups(sections, content.states, disabled),

@@ -1,7 +1,9 @@
+import { scopedStateId } from "./instance-scope";
+
 export const BACKGROUND_MODE_KEY_PREFIX = "area-card-background:";
 
-export function backgroundModeKey(areaId: string): string {
-  return `${BACKGROUND_MODE_KEY_PREFIX}${areaId}`;
+export function backgroundModeKey(areaId: string, instanceId?: string): string {
+  return `${BACKGROUND_MODE_KEY_PREFIX}${scopedStateId(areaId, instanceId)}`;
 }
 
 export type AreaBackgroundMode =

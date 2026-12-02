@@ -41,6 +41,7 @@ import {
   serializeGroupIgnores,
   type AreaGroupIgnores,
 } from "./group-suggestions";
+import { scopedStateId } from "./instance-scope";
 import {
   PINNED_KEY_PREFIX,
   legacyBackgroundCamera,
@@ -52,11 +53,14 @@ import {
 } from "./pinned-entities";
 import type { ClassifierHass } from "./sections";
 
-/** One battery filter per area, for the signed-in user. */
+/** One battery filter per area instance, for the signed-in user. */
 export const BATTERY_MODE_KEY_PREFIX = "area-card-battery:";
 
-export function batteryModeKey(areaId: string): string {
-  return `${BATTERY_MODE_KEY_PREFIX}${areaId}`;
+/** Ledger of legacy unscoped area/floor keys already claimed by a card instance. */
+export const INSTANCE_MIGRATIONS_KEY = "area-card-instance-migrations";
+
+export function batteryModeKey(areaId: string, instanceId?: string): string {
+  return `${BATTERY_MODE_KEY_PREFIX}${scopedStateId(areaId, instanceId)}`;
 }
 
 interface FrontendHass {
@@ -97,6 +101,8 @@ const listeners = new Set<(key: string) => void>();
 let generation = 0;
 let cache = new Map<string, CacheEntry>();
 let chains = new Map<string, WriteChain>();
+let migrationsCache: Record<string, string> = {};
+let claimingPromises = new Map<string, Promise<boolean>>();
 let userId: string | undefined;
 let userKnown = false;
 let loadPromise: Promise<void> | undefined;
@@ -325,12 +331,38 @@ function isWriting(key: string): boolean {
   return (chains.get(key)?.count ?? 0) > 0;
 }
 
+function parseMigrations(value: unknown): Record<string, string> {
+  const dict = asDict(value);
+  if (!dict) return {};
+  const result: Record<string, string> = {};
+  for (const [key, target] of Object.entries(dict)) {
+    if (typeof target === "string" && target.trim().length > 0) {
+      result[key] = target.trim();
+    }
+  }
+  return result;
+}
+
+function serializeCacheEntry(entry: CacheEntry): unknown {
+  if (entry.kind === "pins") return serializeAreaPins(entry.pins);
+  if (entry.kind === "floor") return entry.expanded;
+  if (entry.kind === "floorCollapsedAreas") return entry.count;
+  if (entry.kind === "floorSortByPresence") return entry.enabled;
+  if (entry.kind === "battery") return entry.mode;
+  if (entry.kind === "order") return serializeEntityOrder(entry.order);
+  if (entry.kind === "background") return serializeAreaBackground(entry.bg);
+  return serializeGroupIgnores(entry.ignores);
+}
+
 /**
  * Each event is the whole user-data document. Area-card keys missing from it
  * are gone, except a key whose write is still in flight: its echo must not
  * put the previous pin cycle back.
  */
 function applyDocument(doc: Record<string, unknown>, gen: number, migrateLegacyBackground: boolean): void {
+  if (!isWriting(INSTANCE_MIGRATIONS_KEY)) {
+    migrationsCache = parseMigrations(doc[INSTANCE_MIGRATIONS_KEY]);
+  }
   const seen = new Set<string>();
   for (const [key, raw] of Object.entries(doc)) {
     if (gen !== generation) return;
@@ -600,6 +632,8 @@ function dropCacheAndSubscription(): void {
   const stale = [...cache.entries()];
   cache = new Map();
   chains = new Map();
+  migrationsCache = {};
+  claimingPromises = new Map();
   loadPromise = undefined;
   migrated = false;
   for (const [key, entry] of stale) {
@@ -669,58 +703,194 @@ export function ensureUserData(hass: ClassifierHass): Promise<void> {
   return pending;
 }
 
-export function cachedPins(areaId: string): AreaPins {
-  const entry = cache.get(pinnedKey(areaId));
+function recordInstanceMigration(api: FrontendHass, claimKey: string, instanceId: string): Promise<void> {
+  if (typeof api.callWS !== "function") {
+    return Promise.reject(new Error("Home Assistant user data is unavailable"));
+  }
+  if (userKnown && api.user?.id !== userId) {
+    return Promise.reject(new Error("Home Assistant user changed"));
+  }
+  const gen = generation;
+  return enqueue(INSTANCE_MIGRATIONS_KEY, async () => {
+    if (gen !== generation) throw new Error("Home Assistant user changed");
+    if (migrationsCache[claimKey]) return;
+    const next = { ...migrationsCache, [claimKey]: instanceId };
+    await api.callWS!({ type: "frontend/set_user_data", key: INSTANCE_MIGRATIONS_KEY, value: next });
+    if (gen !== generation) throw new Error("Home Assistant user changed");
+    migrationsCache = next;
+  });
+}
+
+function claimLegacyKeys(
+  hass: ClassifierHass,
+  claimKey: string,
+  instanceId: string,
+  keyPairs: readonly { legacyKey: string; scopedKey: string }[],
+): Promise<boolean> {
+  const scope = instanceId.trim();
+  if (!scope) return Promise.resolve(false);
+  if (migrationsCache[claimKey]) return Promise.resolve(false);
+  const existing = claimingPromises.get(claimKey);
+  if (existing) return existing;
+
+  const api = hassApi(hass);
+  if (typeof api.callWS !== "function") return Promise.resolve(false);
+  if (userKnown && api.user?.id !== userId) return Promise.resolve(false);
+
+  const copies: Array<{ targetKey: string; value: unknown }> = [];
+  let hasLegacy = false;
+  for (const { legacyKey, scopedKey } of keyPairs) {
+    if (legacyKey === scopedKey) continue;
+    const legacyEntry = cache.get(legacyKey);
+    if (!legacyEntry || !departsFromDefault(legacyEntry)) continue;
+    hasLegacy = true;
+    if (cache.has(scopedKey) || isWriting(scopedKey)) continue;
+    copies.push({ targetKey: scopedKey, value: serializeCacheEntry(legacyEntry) });
+  }
+  if (!hasLegacy) return Promise.resolve(false);
+
+  const gen = generation;
+  const run = (async (): Promise<boolean> => {
+    try {
+      for (const item of copies) {
+        if (gen !== generation) return false;
+        await setValue(api, item.targetKey, item.value);
+      }
+      if (gen !== generation) return false;
+      await recordInstanceMigration(api, claimKey, scope);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  claimingPromises.set(claimKey, run);
+  void run.finally(() => {
+    if (gen === generation && claimingPromises.get(claimKey) === run) {
+      claimingPromises.delete(claimKey);
+    }
+  });
+  return run;
+}
+
+export function cachedInstanceMigrations(): Record<string, string> {
+  return { ...migrationsCache };
+}
+
+/**
+ * One-time copy of legacy unscoped area keys (`area-card-*:<areaId>`) into this
+ * card instance's scoped keys (`area-card-*:<areaId>@<instanceId>`). Once
+ * claimed in `area-card-instance-migrations`, subsequent instances start clean.
+ */
+export function claimLegacyAreaState(
+  hass: ClassifierHass,
+  areaId: string,
+  instanceId: string,
+): Promise<boolean> {
+  if (!areaId) return Promise.resolve(false);
+  return claimLegacyKeys(hass, `area:${areaId}`, instanceId, [
+    { legacyKey: pinnedKey(areaId), scopedKey: pinnedKey(areaId, instanceId) },
+    { legacyKey: backgroundModeKey(areaId), scopedKey: backgroundModeKey(areaId, instanceId) },
+    { legacyKey: batteryModeKey(areaId), scopedKey: batteryModeKey(areaId, instanceId) },
+    { legacyKey: entityOrderKey(areaId), scopedKey: entityOrderKey(areaId, instanceId) },
+    { legacyKey: groupIgnoreKey(areaId), scopedKey: groupIgnoreKey(areaId, instanceId) },
+  ]);
+}
+
+/**
+ * One-time copy of legacy unscoped floor keys (`area-card-floor-*:<floorId>`)
+ * into this floor card instance's scoped keys.
+ */
+export function claimLegacyFloorState(
+  hass: ClassifierHass,
+  floorId: string,
+  instanceId: string,
+): Promise<boolean> {
+  if (!floorId) return Promise.resolve(false);
+  return claimLegacyKeys(hass, `floor:${floorId}`, instanceId, [
+    { legacyKey: floorExpandedKey(floorId), scopedKey: floorExpandedKey(floorId, instanceId) },
+    { legacyKey: floorCollapsedAreasKey(floorId), scopedKey: floorCollapsedAreasKey(floorId, instanceId) },
+    { legacyKey: floorSortByPresenceKey(floorId), scopedKey: floorSortByPresenceKey(floorId, instanceId) },
+  ]);
+}
+
+export function cachedPins(areaId: string, instanceId?: string): AreaPins {
+  const entry = cache.get(pinnedKey(areaId, instanceId));
   if (!entry || entry.kind !== "pins") return emptyObservablePins();
   return clonePins(entry.pins);
 }
 
-export function cachedFloorExpanded(floorId: string): boolean {
-  const entry = cache.get(floorExpandedKey(floorId));
+export function cachedFloorExpanded(floorId: string, instanceId?: string): boolean {
+  const entry = cache.get(floorExpandedKey(floorId, instanceId));
   if (!entry || entry.kind !== "floor") return true;
   return entry.expanded;
 }
 
-export function saveAreaPins(hass: ClassifierHass, areaId: string, pins: AreaPins): Promise<void> {
-  return setValue(hassApi(hass), pinnedKey(areaId), serializeAreaPins(pins));
+export function saveAreaPins(
+  hass: ClassifierHass,
+  areaId: string,
+  pins: AreaPins,
+  instanceId?: string,
+): Promise<void> {
+  return setValue(hassApi(hass), pinnedKey(areaId, instanceId), serializeAreaPins(pins));
 }
 
-export function saveFloorExpanded(hass: ClassifierHass, floorId: string, expanded: boolean): Promise<void> {
-  return setValue(hassApi(hass), floorExpandedKey(floorId), expanded);
+export function saveFloorExpanded(
+  hass: ClassifierHass,
+  floorId: string,
+  expanded: boolean,
+  instanceId?: string,
+): Promise<void> {
+  return setValue(hassApi(hass), floorExpandedKey(floorId, instanceId), expanded);
 }
 
-export function cachedFloorCollapsedAreas(floorId: string): number | undefined {
-  const entry = cache.get(floorCollapsedAreasKey(floorId));
+export function cachedFloorCollapsedAreas(floorId: string, instanceId?: string): number | undefined {
+  const entry = cache.get(floorCollapsedAreasKey(floorId, instanceId));
   if (!entry || entry.kind !== "floorCollapsedAreas") return undefined;
   return entry.count;
 }
 
-export function saveFloorCollapsedAreas(hass: ClassifierHass, floorId: string, count: number): Promise<void> {
-  return setValue(hassApi(hass), floorCollapsedAreasKey(floorId), parseFloorCollapsedAreas(count));
+export function saveFloorCollapsedAreas(
+  hass: ClassifierHass,
+  floorId: string,
+  count: number,
+  instanceId?: string,
+): Promise<void> {
+  return setValue(hassApi(hass), floorCollapsedAreasKey(floorId, instanceId), parseFloorCollapsedAreas(count));
 }
 
-export function cachedFloorSortByPresence(floorId: string): boolean | undefined {
-  const entry = cache.get(floorSortByPresenceKey(floorId));
+export function cachedFloorSortByPresence(floorId: string, instanceId?: string): boolean | undefined {
+  const entry = cache.get(floorSortByPresenceKey(floorId, instanceId));
   if (!entry || entry.kind !== "floorSortByPresence") return undefined;
   return entry.enabled;
 }
 
-export function saveFloorSortByPresence(hass: ClassifierHass, floorId: string, enabled: boolean): Promise<void> {
-  return setValue(hassApi(hass), floorSortByPresenceKey(floorId), enabled);
+export function saveFloorSortByPresence(
+  hass: ClassifierHass,
+  floorId: string,
+  enabled: boolean,
+  instanceId?: string,
+): Promise<void> {
+  return setValue(hassApi(hass), floorSortByPresenceKey(floorId, instanceId), enabled);
 }
 
-export function cachedBatteryMode(areaId: string): BatteryMode {
-  const entry = cache.get(batteryModeKey(areaId));
+export function cachedBatteryMode(areaId: string, instanceId?: string): BatteryMode {
+  const entry = cache.get(batteryModeKey(areaId, instanceId));
   if (!entry || entry.kind !== "battery") return "off";
   return entry.mode;
 }
 
-export function saveBatteryMode(hass: ClassifierHass, areaId: string, mode: BatteryMode): Promise<void> {
-  return setValue(hassApi(hass), batteryModeKey(areaId), mode);
+export function saveBatteryMode(
+  hass: ClassifierHass,
+  areaId: string,
+  mode: BatteryMode,
+  instanceId?: string,
+): Promise<void> {
+  return setValue(hassApi(hass), batteryModeKey(areaId, instanceId), mode);
 }
 
-export function cachedEntityOrder(areaId: string): AreaEntityOrder {
-  const entry = cache.get(entityOrderKey(areaId));
+export function cachedEntityOrder(areaId: string, instanceId?: string): AreaEntityOrder {
+  const entry = cache.get(entityOrderKey(areaId, instanceId));
   if (!entry || entry.kind !== "order") return {};
   return cloneEntityOrder(entry.order);
 }
@@ -729,12 +899,13 @@ export function saveAreaEntityOrder(
   hass: ClassifierHass,
   areaId: string,
   order: AreaEntityOrder,
+  instanceId?: string,
 ): Promise<void> {
-  return setValue(hassApi(hass), entityOrderKey(areaId), serializeEntityOrder(order));
+  return setValue(hassApi(hass), entityOrderKey(areaId, instanceId), serializeEntityOrder(order));
 }
 
-export function cachedAreaBackground(areaId: string): AreaBackgroundMode {
-  const entry = cache.get(backgroundModeKey(areaId));
+export function cachedAreaBackground(areaId: string, instanceId?: string): AreaBackgroundMode {
+  const entry = cache.get(backgroundModeKey(areaId, instanceId));
   if (!entry || entry.kind !== "background") return { mode: "light-tint" };
   return { ...entry.bg };
 }
@@ -743,12 +914,13 @@ export function saveAreaBackground(
   hass: ClassifierHass,
   areaId: string,
   bg: AreaBackgroundMode,
+  instanceId?: string,
 ): Promise<void> {
-  return setValue(hassApi(hass), backgroundModeKey(areaId), serializeAreaBackground(bg));
+  return setValue(hassApi(hass), backgroundModeKey(areaId, instanceId), serializeAreaBackground(bg));
 }
 
-export function cachedGroupIgnores(areaId: string): AreaGroupIgnores {
-  const entry = cache.get(groupIgnoreKey(areaId));
+export function cachedGroupIgnores(areaId: string, instanceId?: string): AreaGroupIgnores {
+  const entry = cache.get(groupIgnoreKey(areaId, instanceId));
   if (!entry || entry.kind !== "groupIgnore") return {};
   return cloneGroupIgnores(entry.ignores);
 }
@@ -757,8 +929,9 @@ export function saveAreaGroupIgnores(
   hass: ClassifierHass,
   areaId: string,
   ignores: AreaGroupIgnores,
+  instanceId?: string,
 ): Promise<void> {
-  return setValue(hassApi(hass), groupIgnoreKey(areaId), serializeGroupIgnores(ignores));
+  return setValue(hassApi(hass), groupIgnoreKey(areaId, instanceId), serializeGroupIgnores(ignores));
 }
 
 export { backgroundModeKey, entityOrderKey, groupIgnoreKey };
