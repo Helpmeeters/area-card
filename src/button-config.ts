@@ -9,6 +9,10 @@ import { areaHash, BUBBLE_CARD_TYPE } from "./tags";
 export interface PresenceBadge {
   text: string;
   occupied: boolean;
+  /** Optional leading icon (e.g. `mdi:lightbulb` for light-inferred occupancy). */
+  icon?: string;
+  /** Section tooltip source (`occupancy` by default, `lights` when inferred from lights). */
+  source?: "occupancy" | "lights";
 }
 
 export interface ButtonConfigInput {
@@ -219,6 +223,14 @@ function presencePillStyles(overPicture: boolean): string {
     ".area-card-presence-pill:focus-visible {",
     "  outline: 2px solid var(--primary-color, currentColor);",
     "  outline-offset: 1px;",
+    "}",
+    ".area-card-presence-icon {",
+    "  --mdc-icon-size: 11px;",
+    "  display: inline-flex;",
+    "  align-items: center;",
+    "  justify-content: center;",
+    "  margin-right: 2px;",
+    "  opacity: 0.9;",
     "}",
     ".area-card-presence-identity {",
     "  --mdc-icon-size: 12px;",

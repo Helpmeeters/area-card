@@ -340,24 +340,26 @@ export function areaDotTooltipCards(
   return sectionTooltipCards(id, source);
 }
 
-/** Bind the occupancy section tooltip onto the AreaCard presence pill. */
+/** Bind the occupancy (or light-inferred) section tooltip onto the AreaCard presence pill. */
 export function syncPresencePillTooltip(pill: HTMLElement, source?: DotTooltipSource): void {
   pill.removeAttribute("title");
-  const cards = sectionTooltipCards("occupancy", source);
+  const sectionId: RollupId = pill.dataset.presenceSource === "lights" ? "lights" : "occupancy";
+  const cards = sectionTooltipCards(sectionId, source);
   if (!cards || !source?.hass) {
     tipSources.delete(pill);
     delete pill.dataset.areaTip;
     return;
   }
   tipSources.set(pill, source);
-  pill.dataset.areaTip = "occupancy";
+  pill.dataset.areaTip = sectionId;
   refreshOpenTooltipTarget(pill, { cards, hass: source.hass });
   if (pill.dataset.areaTipBound === "1") return;
   pill.dataset.areaTipBound = "1";
   const show = () => {
     const current = tipSources.get(pill);
     if (!current?.hass) return;
-    const next = sectionTooltipCards("occupancy", current);
+    const activeSection: RollupId = pill.dataset.presenceSource === "lights" ? "lights" : "occupancy";
+    const next = sectionTooltipCards(activeSection, current);
     if (!next) return;
     showAreaDotTooltip(pill, { cards: next, hass: current.hass });
   };

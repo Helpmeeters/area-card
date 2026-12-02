@@ -707,8 +707,14 @@ function computeFloorHide(sectionsList: AreaSections[]): RollupId[] {
   if (sectionsList.length === 0) return [];
   // Creatable sections stay visible to section create actions even when every
   // area on the floor currently has none (they are not on the dot row).
+  // Keep "occupancy" unhidden when any area has lights so rooms without
+  // occupancy sensors can still show the light-inferred Occupied? badge.
+  const hasAnyLights = sectionsList.some((section) => section.lights.length > 0);
   return ROLLUP_ORDER.filter(
-    (id) => !isCreatableSection(id) && sectionsList.every((section) => !sectionHasEntities(id, section)),
+    (id) =>
+      !isCreatableSection(id) &&
+      !(id === "occupancy" && hasAnyLights) &&
+      sectionsList.every((section) => !sectionHasEntities(id, section)),
   );
 }
 

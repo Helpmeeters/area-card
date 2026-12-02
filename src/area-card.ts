@@ -816,6 +816,21 @@ class AreaCard extends HTMLElement {
       textEl.className = "area-card-presence-text";
       pill.prepend(textEl);
     }
+    const existingIconEl = pill.querySelector(":scope > .area-card-presence-icon");
+    if (badge.icon) {
+      let iconEl = existingIconEl;
+      if (!iconEl) {
+        iconEl = document.createElement("ha-icon");
+        iconEl.className = "area-card-presence-icon";
+        iconEl.setAttribute("aria-hidden", "true");
+        textEl.before(iconEl);
+      }
+      if (iconEl.getAttribute("icon") !== badge.icon) {
+        iconEl.setAttribute("icon", badge.icon);
+      }
+    } else {
+      existingIconEl?.remove();
+    }
     const singleOccupiedName =
       this.presenceIdentity && this.presenceIdentity.occupied && this.presenceIdentity.names.length === 1
         ? this.presenceIdentity.names[0]
@@ -837,6 +852,8 @@ class AreaCard extends HTMLElement {
       delete pill.dataset.hasIdentity;
       existingIdentityEl?.remove();
     }
+    if (badge.source === "lights") pill.dataset.presenceSource = "lights";
+    else delete pill.dataset.presenceSource;
     const occupiedFlag = badge.occupied ? "1" : "0";
     if (pill.dataset.occupied !== occupiedFlag) pill.dataset.occupied = occupiedFlag;
     syncPresencePillTooltip(pill, this.dotTooltipSource);

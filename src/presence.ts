@@ -124,6 +124,24 @@ export function formatPresenceBadge(
   return { text: `${Math.floor(elapsed / DAY_MS)}d ago`, occupied: false };
 }
 
+export function areaPresenceBadge(
+  sections: Pick<AreaSections, "occupancy" | "lights">,
+  states: Record<string, EntityState | undefined>,
+  nowMs: number = Date.now(),
+): { text: string; occupied: boolean; icon?: string; source?: "occupancy" | "lights" } | null {
+  if (sections.occupancy.length > 0) {
+    return formatPresenceBadge(areaPresenceInfo(sections.occupancy, states), nowMs);
+  }
+  const lightInfo = lightPresenceInfo(sections.lights, states);
+  if (!lightInfo.occupied) return null;
+  return {
+    text: "Occupied?",
+    occupied: true,
+    icon: "mdi:lightbulb",
+    source: "lights",
+  };
+}
+
 export function comparePresence(a: AreaPresenceInfo, b: AreaPresenceInfo): number {
   if (a.occupied !== b.occupied) return a.occupied ? -1 : 1;
   if (a.lastChangedMs === b.lastChangedMs) return 0;

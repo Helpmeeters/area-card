@@ -2,7 +2,7 @@ import { buildButtonConfig, type ButtonConfigInput, type PresenceBadge } from ".
 import { applyEntityOrderToSections, type AreaEntityOrder } from "./entity-order";
 import { averageLightColor, type RgbColor } from "./light-tint";
 import { buildPopupConfig } from "./popup-cards";
-import { areaPresenceInfo, formatPresenceBadge } from "./presence";
+import { areaPresenceBadge } from "./presence";
 import { collapsedDotSlots, parseHideSections, ROLLUP_ORDER, sectionRollups, sectionTitle, withoutSections, type RollupId, type SectionRollup } from "./rollups";
 import { applyChipPins, areaDisplay, classifyArea, type AreaSections, type ClassifierHass, type EntityState } from "./sections";
 
@@ -189,7 +189,9 @@ export function presentArea(
   const presenceBadge =
     options.presenceBadge !== undefined
       ? options.presenceBadge
-      : formatPresenceBadge(areaPresenceInfo(sections.occupancy, content.states));
+      : config.hide_sections.includes("occupancy")
+        ? null
+        : areaPresenceBadge(sections, content.states);
   const buttonInput: ButtonConfigInput = {
     areaId: content.areaId,
     name: content.name,

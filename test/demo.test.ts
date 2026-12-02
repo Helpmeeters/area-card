@@ -124,6 +124,7 @@ describe("demo config", () => {
     assert.match(String(view.button.styles), /rgba\(255,\s*190,\s*110,\s*0\.\d+\)/);
     assert.deepEqual(view.buttonInput.presenceBadge, { text: "Occupied", occupied: true });
     assert.match(String(view.button.styles), /\.area-card-presence-pill/);
+    assert.match(String(view.button.styles), /\.area-card-presence-icon/);
     assert.equal(String(view.button.styles).includes(".bubble-name::after"), false);
 
     for (const id of ROLLUP_ORDER) {
@@ -221,6 +222,14 @@ describe("demo config", () => {
     assert.equal(omitted.content.icon, "mdi:desk");
     assert.equal(omitted.content.areaId, "office");
     assert.equal(omitted.content.sections.lights.includes("light.office_lamp"), true);
+    assert.deepEqual(omitted.buttonInput.presenceBadge, {
+      text: "Occupied?",
+      occupied: true,
+      icon: "mdi:lightbulb",
+      source: "lights",
+    });
+    const hiddenOcc = presentArea(parseAreaConfig({ area: "office", hide_sections: ["occupancy"] }), hass);
+    assert.equal(hiddenOcc.buttonInput.presenceBadge, null);
     assert.equal(omitted.content.sections.lights.includes(DEMO_ENTITIES.lightDim), false);
 
     const explicit = presentArea(parseAreaConfig({ area: "office", demo: false }), hass);

@@ -23,8 +23,9 @@ All three cards ship in one bundle (`area-card.js`), alongside prefixed vendor b
 - Collapsed Area Cards display a presence pill next to the room name derived from `sections.occupancy` (replacing the `occupancy` dot):
   - Shows **`Occupied`** when any occupancy sensor in the area is active.
   - Otherwise shows a **relative last-seen** timestamp (e.g., `5m ago`, `2h ago`) based on the most recent occupancy state change, or **`Clear`** when sensors exist without a recorded timestamp.
-  - Omitted when the area has no occupancy sensors or when `occupancy` is listed in `hide_sections`.
-  - Hovering or focusing the presence pill shows the `Occupancy` section tooltip (heading and every occupancy row from the popup).
+  - When an area has no occupancy sensors but has a light currently on, shows an **`Occupied?`** pill with a small lightbulb icon (`mdi:lightbulb`), whose hover/focus tooltip shows the `Lights` section.
+  - Omitted when the area has no occupancy sensors and no light currently on, or when `occupancy` is listed in `hide_sections`.
+  - Hovering or focusing the presence pill shows the `Occupancy` section tooltip (heading and every occupancy row from the popup), or the `Lights` section tooltip for a light-inferred `Occupied?` pill.
 
 ### Unavailable Areas
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  areaPresenceBadge,
   areaPresenceInfo,
   areaSortPresenceInfo,
   comparePresence,
@@ -265,5 +266,47 @@ describe("floorSortPresenceInfo", () => {
       occupied: false,
       lastChangedMs: Date.parse("2026-11-18T11:30:00Z"),
     });
+  });
+});
+
+describe("areaPresenceBadge", () => {
+  it("shows Occupied? with a lightbulb when a room without occupancy sensors has a light on", () => {
+    const badge = areaPresenceBadge(
+      { occupancy: [], lights: ["light.dining"] },
+      { "light.dining": sensor("on", "2026-11-18T11:50:00Z") },
+      NOW,
+    );
+    assert.deepEqual(badge, {
+      text: "Occupied?",
+      occupied: true,
+      icon: "mdi:lightbulb",
+      source: "lights",
+    });
+  });
+
+  it("returns null when a room without occupancy sensors has only off or unavailable lights", () => {
+    assert.equal(
+      areaPresenceBadge(
+        { occupancy: [], lights: ["light.dining", "light.broken"] },
+        {
+          "light.dining": sensor("off", "2026-11-18T11:50:00Z"),
+          "light.broken": sensor("unavailable", "2026-11-18T11:55:00Z"),
+        },
+        NOW,
+      ),
+      null,
+    );
+  });
+
+  it("uses occupancy sensors and does not show lightbulb badge when occupancy sensors exist", () => {
+    const badge = areaPresenceBadge(
+      { occupancy: [{ entityId: "binary_sensor.den_occ" }], lights: ["light.den"] },
+      {
+        "binary_sensor.den_occ": sensor("off", "2026-11-18T11:55:00Z"),
+        "light.den": sensor("on", "2026-11-18T11:59:00Z"),
+      },
+      NOW,
+    );
+    assert.deepEqual(badge, { text: "5m ago", occupied: false });
   });
 });
