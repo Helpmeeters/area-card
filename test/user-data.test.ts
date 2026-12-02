@@ -20,6 +20,7 @@ import {
   cachedGroupIgnores,
   cachedInstanceMigrations,
   cachedPins,
+  cachedThermostatCard,
   claimLegacyAreaState,
   claimLegacyFloorState,
   ensureUserData,
@@ -34,7 +35,9 @@ import {
   saveFloorCollapsedAreas,
   saveFloorExpanded,
   saveFloorSortByPresence,
+  saveThermostatCard,
   subscribeUserData,
+  thermostatCardKey,
 } from "../src/user-data";
 
 const emptyPins = (): AreaPins => ({ always: [], whenOn: [], background: [] });
@@ -804,5 +807,38 @@ describe("frontend user data", { concurrency: 1 }, () => {
     assert.equal(claimed, true);
     assert.deepEqual(cachedPins("kitchen", "path:dynamic-home/home").always, ["light.custom"]);
     assert.equal(cachedBatteryMode("kitchen", "path:dynamic-home/home"), "yellow");
+  });
+
+  it("persists, notifies, and claims per-instance thermostat card choices", async () => {
+    const harness = createHarness();
+    const pending = ensureUserData(harness.hass);
+    harness.emit({
+      [thermostatCardKey("living_room")]: {
+        mode: "card",
+        type: "custom:temperate-card",
+        entityShape: "entities-object",
+        label: "Temperate",
+      },
+    });
+    await pending;
+
+    const claimed = await claimLegacyAreaState(harness.hass, "living_room", "inst_a");
+    assert.equal(claimed, true);
+    assert.deepEqual(cachedThermostatCard("living_room", "inst_a"), {
+      mode: "card",
+      type: "custom:temperate-card",
+      entityShape: "entities-object",
+      label: "Temperate",
+    });
+
+    const notified: string[] = [];
+    const stop = subscribeUserData((key) => notified.push(key));
+    try {
+      await saveThermostatCard(harness.hass, "living_room", { mode: "bubble-climate" }, "inst_a");
+      assert.deepEqual(cachedThermostatCard("living_room", "inst_a"), { mode: "bubble-climate" });
+      assert.deepEqual(notified, [thermostatCardKey("living_room", "inst_a")]);
+    } finally {
+      stop();
+    }
   });
 });

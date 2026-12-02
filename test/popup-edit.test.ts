@@ -12,11 +12,13 @@ import {
   syncPinOrderSection,
   syncPopupEditGuards,
   syncSectionDragOrder,
+  syncThermostatCardSection,
 } from "../src/popup-edit";
 import type { AreaBackgroundMode } from "../src/background-mode";
 import type { AreaPins } from "../src/pinned-entities";
 import type { ClassifierHass } from "../src/sections";
 import { BUBBLE_CARDS_GRID } from "../src/tags";
+import type { ThermostatCardChoice, ThermostatCardOption } from "../src/thermostat-card";
 
 type ListenerEntry = { fn: (e: FakeEvent) => void; capture: boolean };
 
@@ -105,6 +107,13 @@ class FakeElement {
 
   get firstElementChild(): FakeElement | null {
     return this.children[0] ?? null;
+  }
+
+  get nextSibling(): FakeElement | null {
+    if (!this.parentElement) return null;
+    const idx = this.parentElement.children.indexOf(this);
+    if (idx === -1) return null;
+    return this.parentElement.children[idx + 1] ?? null;
   }
 
   setAttribute(name: string, value: string): void {
@@ -809,5 +818,167 @@ describe("popup-edit DOM behavior", () => {
     });
     assert.equal(itemCorner.style.width, "100%");
     assert.equal(itemWork.style.width, "100%");
+  });
+
+  const sampleThermostatCards: ThermostatCardOption[] = [
+    {
+      label: "Mushroom Climate (default)",
+      choice: { mode: "default" },
+      tier: "recommended",
+      matchKind: "default",
+    },
+    {
+      label: "Temperate",
+      description: "One comfort range per zone",
+      choice: { mode: "card", type: "custom:temperate-card", entityShape: "entities-object", label: "Temperate" },
+      tier: "recommended",
+      matchKind: "custom-climate-stub",
+    },
+    {
+      label: "Thermostat",
+      choice: { mode: "card", type: "thermostat", label: "Thermostat" },
+      tier: "recommended",
+      matchKind: "builtin-climate",
+    },
+    {
+      label: "Tile",
+      choice: { mode: "card", type: "tile", label: "Tile" },
+      tier: "compatible",
+      matchKind: "builtin-generic",
+    },
+    {
+      label: "Entity",
+      choice: { mode: "card", type: "entity", label: "Entity" },
+      tier: "compatible",
+      matchKind: "builtin-generic",
+    },
+  ];
+
+  it("syncThermostatCardSection hides without thermostats and shows strongest hits first with More cards toggle", () => {
+    const root = new FakeElement("div");
+    const grid = new FakeElement("div");
+    grid.className = BUBBLE_CARDS_GRID;
+    root.append(grid);
+
+    const picked: ThermostatCardChoice[] = [];
+    syncCardBackgroundSection(root as unknown as ParentNode, {
+      editing: true,
+      current: { mode: "light-tint" },
+      areaPicture: null,
+      cameras: [],
+      onSelect: () => undefined,
+    });
+
+    // No thermostats in area -> section is omitted
+    syncThermostatCardSection(root as unknown as ParentNode, {
+      editing: true,
+      hasThermostats: false,
+      current: { mode: "default" },
+      cards: sampleThermostatCards,
+      onSelect: (choice) => picked.push(choice),
+    });
+    assert.equal(grid.querySelector(".area-card-thermostat-section"), null);
+
+    // With thermostats -> renders right after Card Background
+    syncThermostatCardSection(root as unknown as ParentNode, {
+      editing: true,
+      hasThermostats: true,
+      current: { mode: "default" },
+      cards: sampleThermostatCards,
+      onSelect: (choice) => picked.push(choice),
+    });
+    const section = grid.querySelector(".area-card-thermostat-section")!;
+    assert.ok(section);
+    assert.equal(grid.children[0].classList.contains("area-card-bg-section"), true);
+    assert.equal(grid.children[1], section);
+
+    const primaryList = section.querySelector(".area-card-thermostat-options")!;
+    const primaryButtons = primaryList.children.filter((el) => el.classList.contains("area-card-thermostat-option"));
+    assert.deepEqual(
+      primaryButtons.map((b) => b.textContent),
+      ["Mushroom Climate (default)", "Temperate", "Thermostat"],
+    );
+    assert.equal(primaryButtons[0].dataset.active, "1");
+    assert.equal(section.querySelector(".area-card-thermostat-more-wrap"), null);
+
+    // Clicking Temperate selects it
+    primaryButtons[1].dispatchEvent(makeEvent("click", [primaryButtons[1], section, grid, root]));
+    assert.deepEqual(picked, [
+      { mode: "card", type: "custom:temperate-card", entityShape: "entities-object", label: "Temperate" },
+    ]);
+
+    // Clicking More cards expands the loose compatible tier
+    const moreBtn = primaryList.querySelector(".area-card-thermostat-more")!;
+    assert.ok(moreBtn);
+    assert.equal(moreBtn.getAttribute("aria-expanded"), "false");
+    moreBtn.dispatchEvent(makeEvent("click", [moreBtn, section, grid, root]));
+    assert.equal(moreBtn.getAttribute("aria-expanded"), "true");
+    const moreWrap = section.querySelector(".area-card-thermostat-more-wrap")!;
+    assert.ok(moreWrap);
+    const moreButtons = moreWrap.querySelector(".area-card-thermostat-more-options")!.children;
+    assert.deepEqual(
+      moreButtons.map((b) => b.textContent),
+      ["Tile", "Entity"],
+    );
+
+    // Clicking a compatible option selects it
+    moreButtons[0].dispatchEvent(makeEvent("click", [moreButtons[0], moreWrap, section, grid, root]));
+    assert.deepEqual(picked.at(-1), { mode: "card", type: "tile", label: "Tile" });
+
+    // Edit guards allow clicking thermostat options and More toggle inside edit mode
+    syncPopupEditGuards(root as unknown as ParentNode, true);
+    const guardEvent = makeEvent("click", [primaryButtons[1], section, grid, root]);
+    root.dispatchEvent(guardEvent);
+    assert.equal(guardEvent.defaultPrevented, false);
+
+    // Closing edit mode removes the section
+    syncThermostatCardSection(root as unknown as ParentNode, {
+      editing: false,
+      hasThermostats: true,
+      current: { mode: "default" },
+      cards: sampleThermostatCards,
+      onSelect: (choice) => picked.push(choice),
+    });
+    assert.equal(grid.querySelector(".area-card-thermostat-section"), null);
+  });
+
+  it("syncThermostatCardSection auto-expands More cards when a compatible card is active and preserves unknown saved choices", () => {
+    const root = new FakeElement("div");
+    const grid = new FakeElement("div");
+    grid.className = BUBBLE_CARDS_GRID;
+    root.append(grid);
+
+    syncThermostatCardSection(root as unknown as ParentNode, {
+      editing: true,
+      hasThermostats: true,
+      current: { mode: "card", type: "tile", label: "Tile" },
+      cards: sampleThermostatCards,
+      onSelect: () => undefined,
+    });
+    const section = grid.querySelector(".area-card-thermostat-section")!;
+    const moreWrap = section.querySelector(".area-card-thermostat-more-wrap");
+    assert.ok(moreWrap);
+    const tileBtn = moreWrap.querySelector(".area-card-thermostat-more-options")!.children[0];
+    assert.equal(tileBtn.dataset.active, "1");
+
+    // Clicking Fewer cards collapses it even while Tile is selected
+    const moreBtn = section.querySelector(".area-card-thermostat-more")!;
+    moreBtn.dispatchEvent(makeEvent("click", [moreBtn, section, grid, root]));
+    assert.equal(section.querySelector(".area-card-thermostat-more-wrap"), null);
+
+    // Unknown saved choice stays visible as active pill so the user can switch back
+    syncThermostatCardSection(root as unknown as ParentNode, {
+      editing: true,
+      hasThermostats: true,
+      current: { mode: "card", type: "custom:uninstalled-thermostat", label: "My Old Thermostat" },
+      cards: sampleThermostatCards,
+      onSelect: () => undefined,
+    });
+    const primaryButtons = section
+      .querySelector(".area-card-thermostat-options")!
+      .children.filter((el) => el.classList.contains("area-card-thermostat-option"));
+    const fallback = primaryButtons.find((b) => b.textContent === "My Old Thermostat");
+    assert.ok(fallback);
+    assert.equal(fallback.dataset.active, "1");
   });
 });

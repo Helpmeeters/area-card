@@ -52,6 +52,14 @@ import {
   type AreaPins,
 } from "./pinned-entities";
 import type { ClassifierHass } from "./sections";
+import {
+  THERMOSTAT_CARD_KEY_PREFIX,
+  parseThermostatCard,
+  serializeThermostatCard,
+  thermostatCardEqual,
+  thermostatCardKey,
+  type ThermostatCardChoice,
+} from "./thermostat-card";
 
 /** One battery filter per area instance, for the signed-in user. */
 export const BATTERY_MODE_KEY_PREFIX = "area-card-battery:";
@@ -82,7 +90,8 @@ type CacheEntry =
   | { kind: "battery"; mode: BatteryMode }
   | { kind: "order"; order: AreaEntityOrder }
   | { kind: "background"; bg: AreaBackgroundMode }
-  | { kind: "groupIgnore"; ignores: AreaGroupIgnores };
+  | { kind: "groupIgnore"; ignores: AreaGroupIgnores }
+  | { kind: "thermostatCard"; choice: ThermostatCardChoice };
 
 interface WriteChain {
   count: number;
@@ -146,6 +155,10 @@ function isGroupIgnoreKey(key: string): boolean {
   return key.startsWith(GROUP_IGNORE_KEY_PREFIX);
 }
 
+function isThermostatCardKey(key: string): boolean {
+  return key.startsWith(THERMOSTAT_CARD_KEY_PREFIX);
+}
+
 function isAreaCardKey(key: string): boolean {
   return (
     isPinKey(key) ||
@@ -155,7 +168,8 @@ function isAreaCardKey(key: string): boolean {
     isBatteryKey(key) ||
     isOrderKey(key) ||
     isBackgroundKey(key) ||
-    isGroupIgnoreKey(key)
+    isGroupIgnoreKey(key) ||
+    isThermostatCardKey(key)
   );
 }
 
@@ -229,6 +243,7 @@ function departsFromDefault(entry: CacheEntry): boolean {
   if (entry.kind === "order") return Object.keys(entry.order).length > 0;
   if (entry.kind === "background") return entry.bg.mode !== "light-tint";
   if (entry.kind === "groupIgnore") return Object.keys(entry.ignores).length > 0;
+  if (entry.kind === "thermostatCard") return entry.choice.mode !== "default";
   return (
     entry.pins.always.length > 0 ||
     entry.pins.whenOn.length > 0 ||
@@ -309,6 +324,15 @@ function commitGroupIgnore(key: string, ignores: AreaGroupIgnores): void {
   if (!groupIgnoresEqual(previous, next)) notify(key);
 }
 
+function commitThermostatCard(key: string, choice: ThermostatCardChoice): void {
+  const next: ThermostatCardChoice = { ...choice };
+  const prev = cache.get(key);
+  if (prev?.kind === "thermostatCard" && thermostatCardEqual(prev.choice, next)) return;
+  const previous: ThermostatCardChoice = prev?.kind === "thermostatCard" ? prev.choice : { mode: "default" };
+  cache.set(key, { kind: "thermostatCard", choice: next });
+  if (!thermostatCardEqual(previous, next)) notify(key);
+}
+
 function commitSent(key: string, value: unknown): void {
   if (isPinKey(key)) commitPins(key, parseAreaPins(value));
   else if (isFloorKey(key)) commitFloor(key, floorBoolean(value));
@@ -318,6 +342,7 @@ function commitSent(key: string, value: unknown): void {
   else if (isOrderKey(key)) commitOrder(key, parseEntityOrder(value));
   else if (isBackgroundKey(key)) commitBackground(key, parseAreaBackground(value));
   else if (isGroupIgnoreKey(key)) commitGroupIgnore(key, parseGroupIgnores(value));
+  else if (isThermostatCardKey(key)) commitThermostatCard(key, parseThermostatCard(value));
 }
 
 function forget(key: string): void {
@@ -351,6 +376,7 @@ function serializeCacheEntry(entry: CacheEntry): unknown {
   if (entry.kind === "battery") return entry.mode;
   if (entry.kind === "order") return serializeEntityOrder(entry.order);
   if (entry.kind === "background") return serializeAreaBackground(entry.bg);
+  if (entry.kind === "thermostatCard") return serializeThermostatCard(entry.choice);
   return serializeGroupIgnores(entry.ignores);
 }
 
@@ -376,6 +402,7 @@ function applyDocument(doc: Record<string, unknown>, gen: number, migrateLegacyB
     else if (isOrderKey(key)) commitOrder(key, parseEntityOrder(raw));
     else if (isBackgroundKey(key)) commitBackground(key, parseAreaBackground(raw));
     else if (isGroupIgnoreKey(key)) commitGroupIgnore(key, parseGroupIgnores(raw));
+    else if (isThermostatCardKey(key)) commitThermostatCard(key, parseThermostatCard(raw));
     else commitFloor(key, floorBoolean(raw));
   }
   if (gen !== generation) return;
@@ -794,6 +821,7 @@ export function claimLegacyAreaState(
     { legacyKey: batteryModeKey(areaId), scopedKey: batteryModeKey(areaId, instanceId) },
     { legacyKey: entityOrderKey(areaId), scopedKey: entityOrderKey(areaId, instanceId) },
     { legacyKey: groupIgnoreKey(areaId), scopedKey: groupIgnoreKey(areaId, instanceId) },
+    { legacyKey: thermostatCardKey(areaId), scopedKey: thermostatCardKey(areaId, instanceId) },
   ]);
 }
 
@@ -934,7 +962,22 @@ export function saveAreaGroupIgnores(
   return setValue(hassApi(hass), groupIgnoreKey(areaId, instanceId), serializeGroupIgnores(ignores));
 }
 
-export { backgroundModeKey, entityOrderKey, groupIgnoreKey };
+export function cachedThermostatCard(areaId: string, instanceId?: string): ThermostatCardChoice {
+  const entry = cache.get(thermostatCardKey(areaId, instanceId));
+  if (!entry || entry.kind !== "thermostatCard") return { mode: "default" };
+  return { ...entry.choice };
+}
+
+export function saveThermostatCard(
+  hass: ClassifierHass,
+  areaId: string,
+  choice: ThermostatCardChoice,
+  instanceId?: string,
+): Promise<void> {
+  return setValue(hassApi(hass), thermostatCardKey(areaId, instanceId), serializeThermostatCard(choice));
+}
+
+export { backgroundModeKey, entityOrderKey, groupIgnoreKey, thermostatCardKey };
 
 export function subscribeUserData(listener: (key: string) => void): () => void {
   listeners.add(listener);

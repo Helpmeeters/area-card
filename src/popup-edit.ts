@@ -20,9 +20,17 @@ import {
 } from "./pinned-entities";
 import type { ClassifierHass, EntityState } from "./sections";
 import { BUBBLE_CARDS_GRID } from "./tags";
+import {
+  fallbackLabelForChoice,
+  thermostatCardEqual,
+  thermostatChoiceKey,
+  type ThermostatCardChoice,
+  type ThermostatCardOption,
+} from "./thermostat-card";
 
 const EDIT_STYLE_ID = "area-card-pin-edit-style";
 const BG_SECTION_CLASS = "area-card-bg-section";
+const THERMOSTAT_SECTION_CLASS = "area-card-thermostat-section";
 const PIN_ORDER_CLASS = "area-card-pin-order-section";
 const PIN_NEW_ROW_CLASS = "area-card-pin-new-row";
 const SECTION_TITLE_TYPE = "custom:area-card-section-title";
@@ -246,6 +254,80 @@ export function popupEditStyles(): string {
     "  color: var(--primary-color, #03a9f4);",
     "  font-weight: 600;",
     "}",
+    `.${THERMOSTAT_SECTION_CLASS} {`,
+    "  grid-column: 1 / -1;",
+    "  display: flex;",
+    "  flex-direction: column;",
+    "  margin-bottom: 4px;",
+    "}",
+    ".area-card-thermostat-header {",
+    "  display: flex;",
+    "  align-items: center;",
+    "  gap: 8px;",
+    "  padding: var(--mush-title-padding, 16px 12px 8px);",
+    "}",
+    ".area-card-thermostat-header ha-icon {",
+    "  color: var(--primary-color);",
+    "  --mdc-icon-size: var(--mush-title-font-size, 24px);",
+    "  flex-shrink: 0;",
+    "}",
+    ".area-card-thermostat-header h1 {",
+    "  margin: 0;",
+    "  font-size: var(--mush-title-font-size, 24px);",
+    "  font-weight: var(--mush-title-font-weight, normal);",
+    "  line-height: var(--mush-title-line-height, 32px);",
+    "  letter-spacing: var(--mush-title-letter-spacing, -0.288px);",
+    "  color: var(--mush-title-color, var(--primary-text-color));",
+    "}",
+    ".area-card-thermostat-options {",
+    "  display: flex;",
+    "  flex-wrap: wrap;",
+    "  gap: 8px;",
+    "  padding: 0 12px 8px;",
+    "}",
+    ".area-card-thermostat-option,",
+    ".area-card-thermostat-more {",
+    "  appearance: none;",
+    "  border: 1px solid color-mix(in srgb, var(--primary-text-color, #ffffff) 16%, transparent);",
+    "  border-radius: 999px;",
+    "  padding: 6px 12px;",
+    "  font: inherit;",
+    "  font-size: 13px;",
+    "  font-weight: 500;",
+    "  line-height: 18px;",
+    "  background: color-mix(in srgb, var(--primary-text-color, #ffffff) 6%, transparent);",
+    "  color: var(--primary-text-color);",
+    "  cursor: pointer;",
+    "}",
+    ".area-card-thermostat-option.is-active {",
+    "  border-color: var(--primary-color, #03a9f4);",
+    "  background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, transparent);",
+    "  color: var(--primary-color, #03a9f4);",
+    "  font-weight: 600;",
+    "}",
+    ".area-card-thermostat-more {",
+    "  border-style: dashed;",
+    "  background: transparent;",
+    "  color: var(--secondary-text-color);",
+    "}",
+    ".area-card-thermostat-more-wrap {",
+    "  display: flex;",
+    "  flex-direction: column;",
+    "  gap: 6px;",
+    "  padding: 0 12px 8px;",
+    "}",
+    ".area-card-thermostat-more-label {",
+    "  font-size: 11px;",
+    "  font-weight: 600;",
+    "  letter-spacing: 0.03em;",
+    "  text-transform: uppercase;",
+    "  color: var(--secondary-text-color);",
+    "}",
+    ".area-card-thermostat-more-options {",
+    "  display: flex;",
+    "  flex-wrap: wrap;",
+    "  gap: 8px;",
+    "}",
   ].join("\n");
 }
 
@@ -276,7 +358,9 @@ function isInteractiveEditTarget(path: readonly EventTarget[]): boolean {
       node.classList.contains("bubble-header-container") ||
       node.classList.contains("area-card-pin-switch") ||
       node.classList.contains("area-card-pin-menu") ||
-      node.classList.contains("area-card-bg-option")
+      node.classList.contains("area-card-bg-option") ||
+      node.classList.contains("area-card-thermostat-option") ||
+      node.classList.contains("area-card-thermostat-more")
     ) {
       return true;
     }
@@ -290,7 +374,8 @@ function isInsidePopupGrid(path: readonly EventTarget[]): boolean {
     if (
       node.classList.contains(BUBBLE_CARDS_GRID) ||
       node.classList.contains(PIN_ORDER_CLASS) ||
-      node.classList.contains(BG_SECTION_CLASS)
+      node.classList.contains(BG_SECTION_CLASS) ||
+      node.classList.contains(THERMOSTAT_SECTION_CLASS)
     ) {
       return true;
     }
@@ -881,6 +966,192 @@ export function syncCardBackgroundSection(
   }
 }
 
+interface ThermostatOptionButton extends HTMLButtonElement {
+  thermostatChoice?: ThermostatCardChoice;
+  onThermostatSelect?: (choice: ThermostatCardChoice) => void;
+}
+
+interface ThermostatMoreButton extends HTMLButtonElement {
+  onToggleMore?: () => void;
+}
+
+const thermostatMoreExpanded = new WeakMap<ParentNode, boolean>();
+
+function syncThermostatOptionList(
+  container: HTMLElement,
+  items: readonly ThermostatCardOption[],
+  current: ThermostatCardChoice,
+  onSelect: (choice: ThermostatCardChoice) => void,
+  trailing?: HTMLElement | null,
+): void {
+  const existingButtons = new Map<string, ThermostatOptionButton>();
+  for (const child of container.children) {
+    if (!(child instanceof HTMLElement) || !child.classList.contains("area-card-thermostat-option")) continue;
+    const key = child.dataset.thermostatKey;
+    if (key) existingButtons.set(key, child as ThermostatOptionButton);
+  }
+
+  const orderedNodes: HTMLElement[] = [];
+  for (const option of items) {
+    const key = thermostatChoiceKey(option.choice);
+    let btn = existingButtons.get(key);
+    if (!btn) {
+      btn = document.createElement("button") as ThermostatOptionButton;
+      btn.type = "button";
+      btn.className = "area-card-thermostat-option";
+      btn.dataset.thermostatKey = key;
+      btn.dataset.thermostatTier = option.tier;
+      btn.dataset.thermostatMatch = option.matchKind;
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (btn?.thermostatChoice) btn.onThermostatSelect?.(btn.thermostatChoice);
+      });
+    }
+    btn.thermostatChoice = option.choice;
+    btn.onThermostatSelect = onSelect;
+    btn.dataset.thermostatTier = option.tier;
+    btn.dataset.thermostatMatch = option.matchKind;
+    if (btn.textContent !== option.label) btn.textContent = option.label;
+    if (option.description) {
+      if (btn.getAttribute("title") !== option.description) btn.setAttribute("title", option.description);
+    } else if (btn.getAttribute("title") !== null) {
+      btn.removeAttribute("title");
+    }
+    const active = thermostatCardEqual(option.choice, current);
+    if (active) {
+      btn.classList.add("is-active");
+      btn.setAttribute("aria-pressed", "true");
+      btn.dataset.active = "1";
+    } else {
+      btn.classList.remove("is-active");
+      btn.setAttribute("aria-pressed", "false");
+      delete btn.dataset.active;
+    }
+    orderedNodes.push(btn);
+  }
+
+  if (trailing) orderedNodes.push(trailing);
+
+  for (let i = 0; i < orderedNodes.length; i += 1) {
+    const node = orderedNodes[i];
+    const at = container.children[i] ?? null;
+    if (at !== node) container.insertBefore(node, at);
+  }
+  while (container.children.length > orderedNodes.length) {
+    container.children[container.children.length - 1]?.remove();
+  }
+}
+
+export function syncThermostatCardSection(
+  root: ParentNode,
+  options: {
+    editing: boolean;
+    hasThermostats: boolean;
+    current: ThermostatCardChoice;
+    cards: readonly ThermostatCardOption[];
+    onSelect: (choice: ThermostatCardChoice) => void;
+  },
+): void {
+  const grid = root.querySelector(`.${BUBBLE_CARDS_GRID}`);
+  if (!(grid instanceof HTMLElement)) return;
+  const existing = grid.querySelector(`:scope > .${THERMOSTAT_SECTION_CLASS}`);
+  if (!options.editing || !options.hasThermostats) {
+    thermostatMoreExpanded.delete(root);
+    existing?.remove();
+    return;
+  }
+
+  let section = existing instanceof HTMLElement ? existing : null;
+  if (!section) {
+    section = document.createElement("div");
+    section.className = THERMOSTAT_SECTION_CLASS;
+    const header = document.createElement("div");
+    header.className = "area-card-thermostat-header";
+    const icon = document.createElement("ha-icon");
+    icon.setAttribute("icon", "mdi:thermostat");
+    icon.setAttribute("aria-hidden", "true");
+    const title = document.createElement("h1");
+    title.textContent = "Thermostat Card";
+    header.append(icon, title);
+    const list = document.createElement("div");
+    list.className = "area-card-thermostat-options";
+    section.append(header, list);
+  }
+
+  const bgSection = grid.querySelector(`:scope > .${BG_SECTION_CLASS}`);
+  const anchor = bgSection
+    ? (grid.children[[...grid.children].indexOf(bgSection) + 1] ?? null)
+    : grid.firstElementChild;
+  if (anchor !== section) grid.insertBefore(section, anchor);
+
+  const list = section.querySelector(":scope > .area-card-thermostat-options");
+  if (!(list instanceof HTMLElement)) return;
+
+  const recommended = options.cards.filter((item) => item.tier === "recommended");
+  const compatible = options.cards.filter((item) => item.tier === "compatible");
+
+  const inRecommended = recommended.some((item) => thermostatCardEqual(item.choice, options.current));
+  const inCompatible = compatible.some((item) => thermostatCardEqual(item.choice, options.current));
+  const primaryItems: ThermostatCardOption[] = [...recommended];
+  if (!inRecommended && !inCompatible) {
+    primaryItems.push({
+      label: fallbackLabelForChoice(options.current),
+      choice: options.current,
+      tier: "recommended",
+      matchKind: "custom-climate-metadata",
+    });
+  }
+
+  const savedExpanded = thermostatMoreExpanded.get(root);
+  const expanded = savedExpanded !== undefined ? savedExpanded : inCompatible;
+  let moreBtn: ThermostatMoreButton | null = null;
+  if (compatible.length > 0) {
+    const foundMore = list.querySelector(":scope > .area-card-thermostat-more");
+    if (foundMore instanceof HTMLElement) {
+      moreBtn = foundMore as ThermostatMoreButton;
+    } else {
+      moreBtn = document.createElement("button") as ThermostatMoreButton;
+      moreBtn.type = "button";
+      moreBtn.className = "area-card-thermostat-more";
+      moreBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        moreBtn?.onToggleMore?.();
+      });
+    }
+    const label = expanded ? "Fewer cards" : `More cards (${compatible.length})`;
+    if (moreBtn.textContent !== label) moreBtn.textContent = label;
+    moreBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    moreBtn.onToggleMore = () => {
+      thermostatMoreExpanded.set(root, !expanded);
+      syncThermostatCardSection(root, options);
+    };
+  }
+
+  syncThermostatOptionList(list, primaryItems, options.current, options.onSelect, moreBtn);
+
+  const existingMoreWrap = section.querySelector(":scope > .area-card-thermostat-more-wrap");
+  if (compatible.length > 0 && expanded) {
+    let wrap = existingMoreWrap instanceof HTMLElement ? existingMoreWrap : null;
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.className = "area-card-thermostat-more-wrap";
+      const caption = document.createElement("div");
+      caption.className = "area-card-thermostat-more-label";
+      caption.textContent = "Other compatible cards";
+      const moreList = document.createElement("div");
+      moreList.className = "area-card-thermostat-more-options";
+      wrap.append(caption, moreList);
+      section.append(wrap);
+    }
+    const moreList = wrap.querySelector(":scope > .area-card-thermostat-more-options");
+    if (moreList instanceof HTMLElement) {
+      syncThermostatOptionList(moreList, compatible, options.current, options.onSelect);
+    }
+  } else {
+    existingMoreWrap?.remove();
+  }
+}
+
 interface PinOrderState {
   orderedIds: string[];
   solo: string[];
@@ -975,9 +1246,11 @@ export function syncPinOrderSection(
     newRow.className = PIN_NEW_ROW_CLASS;
     section.append(header, preview, newRow);
   }
+  const thermostatSection = grid.querySelector(`:scope > .${THERMOSTAT_SECTION_CLASS}`);
   const bgSection = grid.querySelector(`:scope > .${BG_SECTION_CLASS}`);
-  const anchor = bgSection
-    ? (grid.children[[...grid.children].indexOf(bgSection) + 1] ?? null)
+  const prevSection = thermostatSection ?? bgSection;
+  const anchor = prevSection
+    ? (grid.children[[...grid.children].indexOf(prevSection) + 1] ?? null)
     : grid.firstElementChild;
   if (anchor !== section) grid.insertBefore(section, anchor);
 
@@ -1189,7 +1462,11 @@ export function syncSectionDragOrder(
   for (const cell of [...grid.children]) {
     if (!(cell instanceof HTMLElement)) continue;
     cell.querySelector(":scope > .area-card-drag-handle")?.remove();
-    if (cell.classList.contains(PIN_ORDER_CLASS) || cell.classList.contains(BG_SECTION_CLASS)) continue;
+    if (
+      cell.classList.contains(PIN_ORDER_CLASS) ||
+      cell.classList.contains(BG_SECTION_CLASS) ||
+      cell.classList.contains(THERMOSTAT_SECTION_CLASS)
+    ) continue;
     if (isTitleCell(cell)) {
       scopeIndex += 1;
       delete cell.dataset.editDraggable;
@@ -1223,7 +1500,8 @@ export function syncSectionDragOrder(
     const sortable = sortableFactory(grid, {
       ...baseSortableOptions(),
       draggable: ".card[data-edit-draggable='1']",
-      filter: ".area-card-pin-switch, .area-card-pin-menu, .area-card-bg-option",
+      filter:
+        ".area-card-pin-switch, .area-card-pin-menu, .area-card-bg-option, .area-card-thermostat-option, .area-card-thermostat-more",
       preventOnFilter: false,
       onStart: (evt) => {
         hydrateSortableGhost(evt.item);

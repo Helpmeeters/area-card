@@ -124,7 +124,7 @@ The button and the popup are the same card. Tapping the button or a visible dot 
 
 Each popup section heading uses its section icon to the left of the title.
 
-- **Climate**: lists temperature and humidity sensors, thermostats, humidifiers, water heaters, and extra environment readings (illuminance, carbon dioxide, carbon monoxide, particulate matter, air quality, volatile organic compounds, moisture, and standalone pressure). Sensor rows and water heaters are entity cards; thermostats use the climate card; humidifiers use the humidifier card with target humidity control. Thermostats and humidifiers toggle from the icon while the rest of the row opens more-info.
+- **Climate**: lists temperature and humidity sensors, thermostats, humidifiers, water heaters, and extra environment readings (illuminance, carbon dioxide, carbon monoxide, particulate matter, air quality, volatile organic compounds, moisture, and standalone pressure). Sensor rows and water heaters are entity cards; thermostats default to the bundled Mushroom climate card (configurable per card instance via **Thermostat Card** in popup edit mode); humidifiers use the humidifier card with target humidity control. Default thermostats and humidifiers toggle from the icon while the rest of the row opens more-info.
 - **Lights**: all lights (both on/off and dimmable/color/light-group rows) toggle from the icon while the rest of the row opens more-info; dimmable lights keep the Mushroom light card controls. A `switch.*_led` on the same device renders as a dot on the right of that light and toggles only the LED. Adaptive Lighting switches (`platform: adaptive_lighting`, or `switch.adaptive_lighting_*`) are swept out of **Switches** and grouped by Adaptive Lighting device into one full-width Adaptive Lighting card per instance at the bottom of **Lights**. Each card shows a Kelvin gradient bar (current `color_temp_kelvin` tick), live Kelvin/brightness readout, a main on/off control, Color / Brightness / Sleep companion toggles with tooltips, and an expandable settings panel (`adaptive_lighting.change_switch_settings`) for min/max brightness, min/max color temp, sleep brightness/color temp, and reset to configuration defaults.
 - **Switches & Covers**: switches and `cover.*` openings toggle from the icon while the rest of the row opens more-info.
 - **Media & Satellites**:
@@ -193,6 +193,10 @@ For admin users in non-demo mode (and while the popup is not in edit mode), crea
        - **`Area picture`**: uses the area's registry picture as the collapsed card background.
        - **`Media: <name>`** *(one option per media player in the area)*: uses that media player's current artwork (`entity_picture`) while `playing`, `buffering`, `on`, `paused`, or `idle`, falling back to the area picture when off or when no artwork is available.
        - **`Camera: <name>`**: replaces the collapsed card background with that camera's muted, autoplaying, cover-cropped live video (no play button). The still stays visible until a frame renders; the area picture stays if the camera has no stream or playback fails. The popup uses the camera still (falling back to the area picture).
+     - **Thermostat Card** selector *(shown when the area has at least one `climate.*` entity; per-card-instance setting persisted per Home Assistant user across browsers)*:
+       - Lists strongest thermostat-specific hits first: **`Mushroom Climate (default)`**, installed custom climate cards discovered naturally via `getConfigForm()` (`selector.entity` domain/filter for `climate`) or `getStubConfig()` climate probing (supporting both `entity` and `entities: [{ entity }]` / `entities: [entity]` shapes, e.g. `Temperate`), plus built-in **`Thermostat`** and bundled **`Bubble Climate`**.
+       - A collapsible **`More cards (N)`** toggle reveals looser compatible options (built-in `Tile` and `Entity`, plus installed custom cards that accept any entity including `climate.*`).
+       - Applies to thermostats both inside the **Climate** section and when pinned on the collapsed card.
 - **Pin menu button** on each entity row with three options (**Hidden**, **Always**, **While on** — each showing its icon and title), plus a fourth **`Pin to <name> chip`** option on **Other Sensors** rows whose device has a single primary-section entity:
   - **Always**: keeps the row pinned under the collapsed area button.
   - **While on**: shows the row only while that entity is on or playing, and for 2 minutes after it stops (a reload clears the 2-minute grace).
@@ -224,7 +228,7 @@ For admin users in non-demo mode (and while the popup is not in edit mode), crea
 
 All per-user persisted settings live in Home Assistant frontend user data (`.storage/frontend.user_data_<user_id>`) and are scoped to each card instance via `@<instance_id>`:
 
-- Area Card keys: `area-card-pinned:<area_id>@<instance_id>`, `area-card-background:<area_id>@<instance_id>`, `area-card-battery:<area_id>@<instance_id>`, `area-card-order:<area_id>@<instance_id>`, and `area-card-group-ignore:<area_id>@<instance_id>`.
+- Area Card keys: `area-card-pinned:<area_id>@<instance_id>`, `area-card-background:<area_id>@<instance_id>`, `area-card-battery:<area_id>@<instance_id>`, `area-card-order:<area_id>@<instance_id>`, `area-card-group-ignore:<area_id>@<instance_id>`, and `area-card-thermostat-card:<area_id>@<instance_id>`.
 - Floor Card keys: `area-card-floor-expanded:<floor_id>@<instance_id>`, `area-card-floor-collapsed-areas:<floor_id>@<instance_id>`, and `area-card-floor-sort-presence:<floor_id>@<instance_id>`.
 
 Instance scope resolution:
