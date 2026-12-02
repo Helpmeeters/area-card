@@ -167,7 +167,7 @@ For admin users in non-demo mode (and while the popup is not in edit mode), crea
   - **Lights** (`light` group), **Occupancy** (`binary_sensor` group with `device_class: occupancy`), **Switches** (`switch` group), **Entries** (`binary_sensor` group with common opening `device_class` or `cover` group), **Media players** (`media_player` group), and **Locks** (`lock` group).
 - Clicking **`Create group`** opens an inline name / `Hide members` / **Save** / **Cancel** bar under the section heading and places a checkbox next to each compatible entity in that section, pre-checking the suggested ungrouped items.
 - Saving creates the Home Assistant `group` helper via the config entry flow and assigns the resulting entity to the area (plus `device_class` for Occupancy / Entries binary sensor groups).
-- Clicking **`Ignore`** persists a per-area, per-user fingerprint of the section's entities and related helper groups (`area-card-group-ignore:<area_id>`) so the suggestion stays hidden until the section's entities or related helper groups/memberships change.
+- Clicking **`Ignore`** persists a per-card-instance, per-user fingerprint of the section's entities and related helper groups (`area-card-group-ignore:<area_id>@<instance_id>`) so the suggestion stays hidden until the section's entities or related helper groups/memberships change.
 
 ### Row Width & Room-Name Stripping
 
@@ -186,9 +186,9 @@ For admin users in non-demo mode (and while the popup is not in edit mode), crea
      - **Yellow**: hides green percentages.
      - **Red**: hides green and yellow percentages (only red remains).
      - Battery source is the `battery` device-class sensor on that row's device, the row's own `battery_level` attribute, or an enum `battery_status` sensor (`Critical`/`Low` = red, `Medium` = yellow, `High` = green, `None` hidden) when no numeric battery sensor is present.
-     - Stored per area for the Home Assistant user across browsers.
+     - Stored per card instance for the Home Assistant user across browsers.
   2. **Pencil icon** (left of gear): toggles edit mode, exposing:
-     - **Card Background** selector (per-area setting, persisted per Home Assistant user across browsers):
+     - **Card Background** selector (per-card-instance setting, persisted per Home Assistant user across browsers):
        - **`Light tint`** *(default)*: live light-color averaging background on the collapsed card.
        - **`Area picture`**: uses the area's registry picture as the collapsed card background.
        - **`Media: <name>`** *(one option per media player in the area)*: uses that media player's current artwork (`entity_picture`) while `playing`, `buffering`, `on`, `paused`, or `idle`, falling back to the area picture when off or when no artwork is available.
@@ -219,6 +219,22 @@ For admin users in non-demo mode (and while the popup is not in edit mode), crea
 - Renders one Floor Card for every floor in Home Assistant, in the floor registry's order, forwarding `sort_by_presence` (default `true`) and `collapsed_areas` (default `0`).
 - A floor with no areas still shows its header.
 - When Home Assistant has no floors, displays `"No floors"`.
+
+## Card-Instance State Scoping & Legacy Migration
+
+All per-user persisted settings live in Home Assistant frontend user data (`.storage/frontend.user_data_<user_id>`) and are scoped to each card instance via `@<instance_id>`:
+
+- Area Card keys: `area-card-pinned:<area_id>@<instance_id>`, `area-card-background:<area_id>@<instance_id>`, `area-card-battery:<area_id>@<instance_id>`, `area-card-order:<area_id>@<instance_id>`, and `area-card-group-ignore:<area_id>@<instance_id>`.
+- Floor Card keys: `area-card-floor-expanded:<floor_id>@<instance_id>`, `area-card-floor-collapsed-areas:<floor_id>@<instance_id>`, and `area-card-floor-sort-presence:<floor_id>@<instance_id>`.
+
+Instance scope resolution:
+
+- **Explicit `instance_id`**: New cards added from the Lovelace card picker receive a generated `instance_id` via `getStubConfig()`. A `floors-card` propagates its `instance_id` to its child `floor-card`s and grandchild `area-card`s; a `floor-card` propagates its `instance_id` to its child `area-card`s.
+- **Fallback location scope**: Cards without an explicit `instance_id` derive a deterministic scope from `window.location.pathname` (`path:<pathname>`, with `:floor` for child areas of an unscoped `floor-card`, `:floors` for an unscoped `floors-card`, and `#2`/`#3` in DOM order when duplicate unscoped cards for the same target appear on the same view). Card editor previews do not shift live ordinals.
+- **Popup hash deduplication**: When multiple live Area Cards for the same `area_id` are mounted on the same view, the first card in DOM order keeps `#area-<area_id>` and additional cards receive a suffixed hash (`#area-<area_id>-<suffix>`) so their popups open independently.
+- **Legacy migration**:
+  - **Automatic runtime claim**: Pre-upgrade cards without an explicit `instance_id` (excluding demo, card previews, and `-local` dev builds) automatically copy any unclaimed legacy unscoped keys (`area-card-*:<id>`) into their instance-scoped keys once, recording the claim in `area-card-instance-migrations` so other dashboards start clean. Legacy keys are left intact for rollback safety.
+  - **One-off dashboard migration script**: `scripts/migrate-instance-state.mjs` assigns explicit `instance_id`s to cards on a storage-mode dashboard (default `--dashboard dynamic-home` for Wonderwood) and migrates legacy unscoped (or runtime path-fallback) keys to `@<instance_id>`. Runs in `--dry-run` mode by default; pass `--apply` to save, and `--user-data-only` to migrate additional Home Assistant users.
 
 ## Demo Mode
 

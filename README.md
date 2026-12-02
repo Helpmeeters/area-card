@@ -129,6 +129,7 @@ demo: true
 | `hide_sections` | `list` | No | Section IDs to hide from both the collapsed card and the popup. |
 | `demo` | `boolean` | No | Fill the card from the built-in Demo Room instead of live Home Assistant entities. |
 | `show_bermuda` | `boolean` | No | Show Bermuda BLE Trilateration room-located devices when Bermuda is installed (default `true`). |
+| `instance_id` | `string` | No | Optional card instance ID for scoping persisted per-user state (pins, background, battery filter, entity order, ignored group suggestions, and floor options). Auto-generated for new cards added from the card picker; when omitted in YAML, falls back to the dashboard/view path. Supported on `area-card`, `floor-card`, and `floors-card`. |
 
 ## Acknowledgments & Inspiration
 
