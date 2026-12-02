@@ -1,5 +1,6 @@
 import { buildButtonConfig, type ButtonConfigInput, type PresenceBadge } from "./button-config";
 import { applyEntityOrderToSections, type AreaEntityOrder } from "./entity-order";
+import { BUBBLE_SHARED_STACK_TYPE } from "./floor-state";
 import { parseInstanceId } from "./instance-scope";
 import { averageLightColor, type RgbColor } from "./light-tint";
 import { buildPopupConfig } from "./popup-cards";
@@ -49,6 +50,7 @@ const DEMO_ENTITY_IDS = new Set<string>(Object.values(DEMO_ENTITIES));
 
 export interface ParsedAreaConfig {
   area: string;
+  type: typeof BUBBLE_SHARED_STACK_TYPE;
   hide_sections: RollupId[];
   demo: boolean;
   show_bermuda: boolean;
@@ -148,6 +150,7 @@ export function parseAreaConfig(
   const instanceId = parseInstanceId(config.instance_id);
   return {
     area,
+    type: BUBBLE_SHARED_STACK_TYPE,
     hide_sections: parseHideSections(config.hide_sections),
     demo,
     show_bermuda: config.show_bermuda !== false,

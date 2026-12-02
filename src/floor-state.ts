@@ -3,9 +3,10 @@ import { parseInstanceId, scopedStateId } from "./instance-scope";
 /**
  * Bubble's standalone popup takes the nearest `hui-card` out of the layout
  * while it is open (`position: absolute`) and hides that row when it closes
- * (`display: none`). A room popup is rendered inside the floor card, so that
- * row is the whole floor. Bubble already skips this for
- * `vertical-stack-in-card`. The floor card reports the same type.
+ * (`display: none`). A room popup is rendered inside the area card (and, on
+ * floor dashboards, inside the floor card), so that row is the whole card.
+ * Bubble already skips this for `vertical-stack-in-card`. Both `area-card`
+ * and `floor-card` report the same type on `_config`.
  */
 export const BUBBLE_SHARED_STACK_TYPE = "custom:vertical-stack-in-card";
 

@@ -103,7 +103,9 @@ describe("demo config", () => {
     const parsed = parseAreaConfig({ demo: true, hide_sections: ["lights"] });
     assert.equal(parsed.demo, true);
     assert.equal(parsed.area, "");
+    assert.equal(parsed.type, "custom:vertical-stack-in-card");
     assert.deepEqual(parsed.hide_sections, ["lights"]);
+    assert.equal(parseAreaConfig({ area: "office" }).type, "custom:vertical-stack-in-card");
     assert.equal(parseAreaConfig({ area: "office", demo: true }).area, "office");
     assert.equal(parseAreaConfig({ area: "office", instance_id: "  dash-1  " }).instance_id, "dash-1");
     assert.equal(parseAreaConfig({ area: "office", instance_id: "   " }).instance_id, undefined);
