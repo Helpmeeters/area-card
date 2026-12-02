@@ -3309,6 +3309,7 @@ describe("climate subtitle", () => {
       "satellites",
       "sensors",
       "locks",
+      "alarms",
       "vacuums",
     ]);
     assert.equal(collapsedDotSlots([]).includes("climate"), false);
@@ -3318,7 +3319,7 @@ describe("climate subtitle", () => {
     assert.equal(collapsedDotSlots([]).includes("scripts"), false);
     assert.equal(collapsedDotSlots([]).includes("helpers"), false);
     assert.equal(collapsedDotSlots([]).includes("automations"), false);
-    for (const id of ["climate", "occupancy", "sensors", "locks", "vacuums", "buttons", "scenes", "scripts", "helpers", "automations"]) {
+    for (const id of ["climate", "occupancy", "sensors", "locks", "alarms", "vacuums", "buttons", "scenes", "scripts", "helpers", "automations"]) {
       assert.equal((ROLLUP_ORDER as readonly string[]).includes(id), true, id);
     }
     assert.deepEqual(collapsedDotSlots(["media"]), [
@@ -3329,6 +3330,7 @@ describe("climate subtitle", () => {
       "satellites",
       "sensors",
       "locks",
+      "alarms",
       "vacuums",
     ]);
   });

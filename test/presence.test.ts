@@ -130,6 +130,7 @@ function emptyArea(): AreaSections {
     automations: [],
     sensors: [],
     locks: [],
+    alarms: [],
     vacuums: [],
     buttons: [],
     scenes: [],

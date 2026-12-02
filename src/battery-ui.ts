@@ -405,14 +405,14 @@ function applyReadout(host: Element, reading: BatteryReading | null, led: boolea
   for (const extra of existing) {
     if (extra !== node) extra.remove();
   }
-  const label = `${reading.percent}%`;
+  const label = reading.label;
   const color = BATTERY_LEVEL_COLOR[reading.level];
   if (node.dataset.level !== reading.level) node.dataset.level = reading.level;
   if (led) node.dataset.inset = "led";
   else if (node.dataset.inset) delete node.dataset.inset;
   if (node.style.color !== color) node.style.color = color;
   if (node.textContent !== label) node.textContent = label;
-  const aria = `Battery ${reading.percent}%`;
+  const aria = `Battery ${reading.label}`;
   if (node.getAttribute("aria-label") !== aria) node.setAttribute("aria-label", aria);
 }
 

@@ -28,6 +28,7 @@ function emptySections(): AreaSections {
     automations: [],
     sensors: [],
     locks: [],
+    alarms: [],
     vacuums: [],
     buttons: [],
     scenes: [],

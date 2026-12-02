@@ -13,6 +13,7 @@ export const ROLLUP_ORDER = [
   "automations",
   "sensors",
   "locks",
+  "alarms",
   "vacuums",
   "buttons",
   "scenes",
@@ -46,13 +47,14 @@ export interface SectionRollup {
   disabled?: number;
   /** Present on the dot row even when there are no on/off entities for a status chip. */
   dotOnly?: boolean;
-  word: "On" | "Open" | "Unlocked" | "Cleaning";
+  word: "On" | "Open" | "Unlocked" | "Armed" | "Cleaning";
 }
 
 const MEDIA_ACTIVE = new Set(["on", "playing", "paused", "buffering"]);
 const CAMERA_ACTIVE = new Set(["recording", "streaming"]);
 const VACUUM_ACTIVE = new Set(["cleaning", "returning", "on"]);
 const LOCK_IDLE = new Set(["locked", "unavailable", "unknown", ""]);
+const ALARM_IDLE = new Set(["disarmed", "unavailable", "unknown", ""]);
 const BINARY_DOMAINS = new Set(["input_boolean", "switch", "binary_sensor"]);
 
 const META: Record<RollupId, Omit<SectionRollup, "id" | "active" | "total">> = {
@@ -140,6 +142,13 @@ const META: Record<RollupId, Omit<SectionRollup, "id" | "active" | "total">> = {
     color: "rgb(255, 87, 34)",
     word: "Unlocked",
   },
+  alarms: {
+    title: "Alarms",
+    icon: "mdi:shield-home",
+    iconColor: "red",
+    color: "rgb(229, 57, 53)",
+    word: "Armed",
+  },
   vacuums: {
     title: "Vacuums",
     icon: "mdi:robot-vacuum",
@@ -220,6 +229,11 @@ export function sectionRollups(
     rollups.push({ id: "sensors", ...META.sensors, active: 0, total: 0, dotOnly: true });
   }
   add("locks", countActive(sections.locks, states, isLockActive), sections.locks.length);
+  if (sections.alarms.length > 0) {
+    add("alarms", countActive(sections.alarms, states, isAlarmActive), sections.alarms.length);
+  } else if ((sections.alarmSystems?.length ?? 0) > 0 || (sections.alarmKeypads?.length ?? 0) > 0) {
+    rollups.push({ id: "alarms", ...META.alarms, active: 0, total: 0, dotOnly: true });
+  }
   add("vacuums", countActive(sections.vacuums, states, isVacuumActive), sections.vacuums.length);
   add("buttons", countActive(sections.buttons, states, isOn), sections.buttons.length);
   add("scenes", countActive(sections.scenes, states, isOn), sections.scenes.length);
@@ -313,6 +327,12 @@ export function sectionHasEntities(id: RollupId, sections: AreaSections): boolea
     case "automations": return sections.automations.length > 0;
     case "sensors": return sections.sensors.length > 0;
     case "locks": return sections.locks.length > 0;
+    case "alarms":
+      return (
+        sections.alarms.length > 0 ||
+        (sections.alarmSystems?.length ?? 0) > 0 ||
+        (sections.alarmKeypads?.length ?? 0) > 0
+      );
     case "vacuums": return sections.vacuums.length > 0;
     case "buttons": return sections.buttons.length > 0;
     case "scenes": return sections.scenes.length > 0;
@@ -374,6 +394,13 @@ export function withoutSections(sections: AreaSections, hide: readonly RollupId[
         result.sensorChipTargets = undefined;
         break;
       case "locks": dropDeviceSensors(result.locks); result.locks = []; break;
+      case "alarms":
+        dropDeviceSensors(result.alarms);
+        result.alarms = [];
+        result.alarmPanelTroubles = undefined;
+        result.alarmSystems = undefined;
+        result.alarmKeypads = undefined;
+        break;
       case "vacuums": dropDeviceSensors(result.vacuums); result.vacuums = []; break;
       case "buttons": result.buttons = []; break;
       case "scenes": result.scenes = []; break;
@@ -547,6 +574,10 @@ function isOpeningActive(entityId: string, value: string): boolean {
 
 function isLockActive(_entityId: string, value: string): boolean {
   return !LOCK_IDLE.has(value);
+}
+
+function isAlarmActive(_entityId: string, value: string): boolean {
+  return !ALARM_IDLE.has(value);
 }
 
 function isVacuumActive(_entityId: string, value: string): boolean {

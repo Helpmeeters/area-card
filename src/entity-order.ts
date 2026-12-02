@@ -153,6 +153,7 @@ export function entityScopeMap(sections: AreaSections): Map<string, string> {
     map.set(id, dev ? `sensors:${dev.id}` : "sensors");
   }
   for (const id of sections.locks) map.set(id, "locks");
+  for (const id of sections.alarms) map.set(id, "alarms");
   for (const id of sections.vacuums) map.set(id, "vacuums");
   for (const id of sections.buttons) map.set(id, "buttons");
   for (const id of sections.scenes) map.set(id, "scenes");
@@ -185,6 +186,7 @@ export function applyEntityOrderToSections(
     satellites: mergeEntityOrderBy(sections.satellites, order.satellites, (item) => item.entityId),
     sensors,
     locks: mergeEntityOrder(sections.locks, order.locks),
+    alarms: mergeEntityOrder(sections.alarms, order.alarms),
     vacuums: mergeEntityOrder(sections.vacuums, order.vacuums),
     buttons: mergeEntityOrder(sections.buttons, order.buttons),
     scenes: mergeEntityOrder(sections.scenes, order.scenes),

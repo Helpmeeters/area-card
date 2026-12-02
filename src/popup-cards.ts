@@ -10,7 +10,7 @@ import { pictureBackgroundStyles } from "./picture";
 import { popupChromeStyles } from "./popup-chrome";
 import { readViewportWidth, rowColumns, type HalfRowOptions, type LineMeasure } from "./row-width";
 import { rollupLabel, sectionColor, sectionIcon, sectionRollups, sectionTitle, type RollupId } from "./rollups";
-import type { AreaSections, EntityState, SatelliteItem } from "./sections";
+import type { AlarmKeypadItem, AlarmSystemItem, AreaSections, EntityState, SatelliteItem } from "./sections";
 import { areaHash, BUBBLE_CARD_TYPE, mushroomCardType } from "./tags";
 
 const FULL = { columns: 12 };
@@ -94,6 +94,7 @@ const POPUP_SECTION_ORDER = [
   "satellites",
   "sensors",
   "locks",
+  "alarms",
   "vacuums",
   "buttons",
   "scenes",
@@ -168,7 +169,8 @@ function sectionBody(
     case "status": {
       const rollups = sectionRollups(sections, states, disabledAutomations).filter((rollup) => !rollup.dotOnly);
       const bermudaCount = sections.bermuda?.length ?? 0;
-      if (rollups.length === 0 && bermudaCount === 0) return [];
+      const alarmAlertCount = countActiveAlarmAlerts(sections, states);
+      if (rollups.length === 0 && bermudaCount === 0 && alarmAlertCount === 0) return [];
       const chips: Record<string, unknown>[] = rollups.map((rollup) => ({
         type: "template",
         icon: rollup.icon,
@@ -178,6 +180,17 @@ function sectionBody(
         hold_action: { action: "none" },
         double_tap_action: { action: "none" },
       }));
+      if (alarmAlertCount > 0) {
+        chips.push({
+          type: "template",
+          icon: "mdi:shield-alert",
+          icon_color: "amber",
+          content: alarmAlertCount === 1 ? "1 Alarm Alert" : `${alarmAlertCount} Alarm Alerts`,
+          tap_action: { action: "none" },
+          hold_action: { action: "none" },
+          double_tap_action: { action: "none" },
+        });
+      }
       if (bermudaCount > 0) {
         chips.push({
           type: "template",
@@ -317,6 +330,8 @@ function sectionBody(
       return sections.locks.map((entity) =>
         withDeviceSensors(lockCard(entity, states, roomName), sections.deviceSensors?.[entity], states, roomName, entity),
       );
+    case "alarms":
+      return alarmCards(sections, states, roomName, rows);
     case "vacuums":
       return sections.vacuums.map((entity) =>
         withDeviceSensors(vacuumCard(entity, states, roomName), sections.deviceSensors?.[entity], states, roomName, entity),
@@ -718,6 +733,444 @@ function lockCard(
     states,
     roomName,
   );
+}
+
+const ALARM_FEATURE_STATES: ReadonlyArray<readonly [number, string]> = [
+  [1, "armed_home"],
+  [2, "armed_away"],
+  [4, "armed_night"],
+  [32, "armed_vacation"],
+  [16, "armed_custom_bypass"],
+];
+
+export function alarmSupportedStates(state: EntityState | undefined): string[] {
+  const features = state?.attributes?.supported_features;
+  if (typeof features === "number" && Number.isFinite(features) && features > 0) {
+    const supported = ALARM_FEATURE_STATES
+      .filter(([mask]) => (features & mask) !== 0)
+      .map(([, name]) => name);
+    if (supported.length > 0) return supported;
+  }
+  return ["armed_home", "armed_away"];
+}
+
+function alarmControlPanelCard(
+  entity: string,
+  states: Record<string, EntityState>,
+  roomName: string,
+): Record<string, unknown> {
+  return named(
+    {
+      type: mushroomCardType("alarm-control-panel-card"),
+      entity,
+      states: alarmSupportedStates(states[entity]),
+      grid_options: FULL,
+    },
+    entity,
+    states,
+    roomName,
+  );
+}
+
+function countActiveAlarmAlerts(
+  sections: AreaSections,
+  states: Record<string, EntityState>,
+): number {
+  let count = 0;
+  for (const troubles of Object.values(sections.alarmPanelTroubles ?? {})) {
+    for (const id of troubles) {
+      if (states[id]?.state === "on") count += 1;
+    }
+  }
+  for (const system of sections.alarmSystems ?? []) {
+    let sawSensorLowBattery = false;
+    for (const id of system.troubleEntityIds) {
+      if (states[id]?.state === "on") {
+        count += 1;
+        if (/_sensor_low_battery(?:_\d+)?$/.test(id)) sawSensorLowBattery = true;
+      }
+    }
+    if (!sawSensorLowBattery && system.lowBatteryCountEntityId && positiveCount(states[system.lowBatteryCountEntityId]) > 0) {
+      count += 1;
+    }
+    if (system.criticalBatteryCountEntityId && positiveCount(states[system.criticalBatteryCountEntityId]) > 0) {
+      count += 1;
+    }
+  }
+  for (const keypad of sections.alarmKeypads ?? []) {
+    if (keypad.troubleEntityId && states[keypad.troubleEntityId]?.state === "on") count += 1;
+  }
+  return count;
+}
+
+function positiveCount(state: EntityState | undefined): number {
+  const n = Number(state?.state);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function stripSystemPrefix(title: string, systemName: string): string {
+  const trimmed = systemName.trim();
+  if (!trimmed) return title;
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const stripped = title.replace(new RegExp(`^${escaped}[\\s:–—-]+`, "i"), "").trim();
+  return stripped || title;
+}
+
+function alarmAlertMeta(entityId: string): { icon: string; color: string } {
+  if (entityId.includes("low_battery") || entityId.includes("battery_count")) {
+    return { icon: "mdi:battery-alert", color: entityId.includes("critical") ? "red" : "amber" };
+  }
+  if (entityId.includes("battery_charging")) return { icon: "mdi:battery-charging", color: "amber" };
+  if (entityId.includes("camera_not_reachable")) return { icon: "mdi:camera-off", color: "amber" };
+  if (entityId.includes("ac_failure")) return { icon: "mdi:power-plug-off", color: "red" };
+  if (entityId.includes("water_alert")) return { icon: "mdi:water-alert", color: "red" };
+  if (entityId.includes("smoke_sensor")) return { icon: "mdi:smoke-detector-alert", color: "red" };
+  if (entityId.includes("alarm_in_memory")) return { icon: "mdi:alarm-light", color: "red" };
+  if (entityId.includes("not_responding")) return { icon: "mdi:lan-disconnect", color: "red" };
+  return { icon: "mdi:alert-circle", color: "red" };
+}
+
+function alarmTroubleAlertCard(
+  entity: string,
+  states: Record<string, EntityState>,
+  roomName: string,
+  layout: RowLayout,
+  systemName = "",
+  pairedLowBatteryCountId?: string,
+): Record<string, unknown> {
+  const rawTitle = entityTitle(entity, states, roomName);
+  const title = systemName && !rawTitle.startsWith("{{") ? stripSystemPrefix(rawTitle, systemName) : rawTitle;
+  const state = states[entity];
+  const meta = alarmAlertMeta(entity);
+  const literal = layout.literalState;
+
+  let secondary: string;
+  let secondarySample: string;
+  if (pairedLowBatteryCountId && states[pairedLowBatteryCountId]) {
+    const countState = states[pairedLowBatteryCountId];
+    const count = positiveCount(countState);
+    const devicesAttr = Array.isArray(countState?.attributes?.devices)
+      ? countState.attributes.devices.filter((d): d is string => typeof d === "string" && d.trim() !== "")
+      : [];
+    const literalText =
+      devicesAttr.length > 0
+        ? `${count || devicesAttr.length} devices · ${devicesAttr.join(", ")}`
+        : count > 0
+          ? `${count} devices`
+          : "Problem";
+    secondarySample = literalText;
+    secondary = literal
+      ? literalText
+      : `{% set c = states('${pairedLowBatteryCountId}') %}{% set devs = state_attr('${pairedLowBatteryCountId}', 'devices') or [] %}{% if devs | length > 0 %}{{ c }} devices · {{ devs | join(', ') }}{% elif c not in ['unknown', 'unavailable', 'none', '', '0'] %}{{ c }} devices{% else %}Problem{% endif %}`;
+  } else {
+    const activeCount = typeof state?.attributes?.active_count === "number" ? state.attributes.active_count : 0;
+    const literalText = activeCount > 0 ? `Problem · ${activeCount} active` : "Problem";
+    secondarySample = literalText;
+    secondary = literal
+      ? literalText
+      : `{% set c = state_attr('${entity}', 'active_count') %}{{ 'Problem · ' ~ c ~ ' active' if c and c > 0 else 'Problem' }}`;
+  }
+
+  return {
+    type: mushroomCardType("template-card"),
+    entity,
+    entity_id: entity,
+    primary: title,
+    secondary,
+    icon: meta.icon,
+    icon_color: meta.color,
+    tap_action: { action: "more-info" },
+    hold_action: { action: "none" },
+    double_tap_action: { action: "none" },
+    grid_options: gridFor(layout, title, [secondarySample]),
+  };
+}
+
+function alarmRecentActivityCard(
+  entity: string,
+  states: Record<string, EntityState>,
+  roomName: string,
+  layout: RowLayout,
+  systemName: string,
+): Record<string, unknown> {
+  const rawTitle = entityTitle(entity, states, roomName);
+  const title = !rawTitle.startsWith("{{") ? stripSystemPrefix(rawTitle, systemName) : "Recent Activity";
+  const state = states[entity];
+  const literal = layout.literalState;
+  const rawState = state?.state;
+  const hasValue = Boolean(rawState && rawState !== "unknown" && rawState !== "unavailable" && rawState !== "none");
+  const literalSecondary = hasValue ? rawState! : UNAVAILABLE;
+  return {
+    type: mushroomCardType("template-card"),
+    entity,
+    entity_id: entity,
+    primary: title,
+    secondary: literal ? literalSecondary : `{{ states('${entity}') }}`,
+    icon: literal ? shownIcon(state, "mdi:history") : `{{ state_attr('${entity}', 'icon') or 'mdi:history' }}`,
+    icon_color: literal
+      ? hasValue
+        ? "blue"
+        : "grey"
+      : `{{ 'grey' if states('${entity}') in ['unknown', 'unavailable', 'none', ''] else 'blue' }}`,
+    tap_action: { action: "more-info" },
+    hold_action: { action: "none" },
+    double_tap_action: { action: "none" },
+    grid_options: gridFor(layout, title, [literalSecondary]),
+  };
+}
+
+function alarmActionButtonCard(
+  entity: string,
+  states: Record<string, EntityState>,
+  roomName: string,
+  layout: RowLayout,
+  systemName: string,
+): Record<string, unknown> {
+  const rawTitle = entityTitle(entity, states, roomName);
+  const title = !rawTitle.startsWith("{{") ? stripSystemPrefix(rawTitle, systemName) : rawTitle;
+  const state = states[entity];
+  const literal = layout.literalState;
+  const fallbackIcon = entity.includes("stop_alarms")
+    ? "mdi:alarm-off"
+    : entity.includes("clear_alarms_in_memory")
+      ? "mdi:alarm-light-off"
+      : "mdi:gesture-tap-button";
+  const service = buttonPressService(entity);
+  return {
+    type: mushroomCardType("template-card"),
+    entity,
+    entity_id: entity,
+    primary: title,
+    secondary: "Press",
+    icon: literal ? shownIcon(state, fallbackIcon) : `{{ state_attr('${entity}', 'icon') or '${fallbackIcon}' }}`,
+    icon_color: "red",
+    tap_action: performAction(service, entity),
+    hold_action: { action: "more-info" },
+    double_tap_action: { action: "none" },
+    icon_tap_action: performAction(service, entity),
+    icon_hold_action: { action: "more-info" },
+    icon_double_tap_action: { action: "none" },
+    grid_options: gridFor(layout, title, ["Press"]),
+  };
+}
+
+function alarmCountCard(
+  entity: string,
+  states: Record<string, EntityState>,
+  roomName: string,
+  layout: RowLayout,
+  systemName: string,
+  fallbackIcon: string,
+  color: string,
+): Record<string, unknown> {
+  const rawTitle = entityTitle(entity, states, roomName);
+  const title = !rawTitle.startsWith("{{") ? stripSystemPrefix(rawTitle, systemName) : rawTitle;
+  const state = states[entity];
+  const literal = layout.literalState;
+  const unit = typeof state?.attributes?.unit_of_measurement === "string" ? state.attributes.unit_of_measurement : "";
+  const devicesAttr = Array.isArray(state?.attributes?.devices)
+    ? state.attributes.devices.filter((d): d is string => typeof d === "string" && d.trim() !== "")
+    : [];
+  const baseText = unit ? `${state?.state ?? "0"} ${unit}` : `${state?.state ?? "0"}`;
+  const literalText = devicesAttr.length > 0 ? `${baseText} · ${devicesAttr.join(", ")}` : baseText;
+  return {
+    type: mushroomCardType("template-card"),
+    entity,
+    entity_id: entity,
+    primary: title,
+    secondary: literal
+      ? literalText
+      : `{% set s = states('${entity}') %}{% set u = state_attr('${entity}', 'unit_of_measurement') %}{% set devs = state_attr('${entity}', 'devices') or [] %}{{ s }}{% if u %} {{ u }}{% endif %}{% if devs | length > 0 %} · {{ devs | join(', ') }}{% endif %}`,
+    icon: literal ? shownIcon(state, fallbackIcon) : `{{ state_attr('${entity}', 'icon') or '${fallbackIcon}' }}`,
+    icon_color: color,
+    tap_action: { action: "more-info" },
+    hold_action: { action: "none" },
+    double_tap_action: { action: "none" },
+    grid_options: gridFor(layout, title, [literalText]),
+  };
+}
+
+function alarmKeypadCard(
+  item: AlarmKeypadItem,
+  states: Record<string, EntityState>,
+  roomName: string,
+  layout: RowLayout,
+): Record<string, unknown> {
+  const title = stripRoomName(item.name, roomName) || item.name;
+  const primaryEntity = item.troubleEntityId ?? item.batteryEntityId ?? "";
+  const troubleState = item.troubleEntityId ? states[item.troubleEntityId]?.state : undefined;
+  const batteryState = item.batteryEntityId ? states[item.batteryEntityId]?.state : undefined;
+  const literal = layout.literalState;
+
+  const hasBattery = Boolean(
+    batteryState &&
+      batteryState !== "None" &&
+      batteryState !== "none" &&
+      batteryState !== "unknown" &&
+      batteryState !== "unavailable",
+  );
+  const batteryLower = hasBattery ? batteryState!.toLowerCase() : "";
+  const troubleOn = troubleState === "on";
+  const troubleUnknown = !troubleState || troubleState === "unknown" || troubleState === "unavailable";
+
+  const literalParts: string[] = [];
+  if (item.troubleEntityId) {
+    literalParts.push(troubleOn ? "Trouble" : troubleUnknown ? UNAVAILABLE : "OK");
+  }
+  if (hasBattery) literalParts.push(`Battery: ${batteryState}`);
+  if (literalParts.length === 0) literalParts.push("OK");
+  const literalSecondary = literalParts.join(" · ");
+
+  let secondaryTemplate: string;
+  if (item.troubleEntityId && item.batteryEntityId) {
+    secondaryTemplate =
+      `{% set t = states('${item.troubleEntityId}') %}` +
+      `{% set b = states('${item.batteryEntityId}') %}` +
+      `{% set status = 'Trouble' if t == 'on' else ('Unavailable' if t in ['unavailable', 'unknown', ''] else 'OK') %}` +
+      `{{ status }}{% if b not in ['None', 'none', 'unknown', 'unavailable', ''] %} · Battery: {{ b }}{% endif %}`;
+  } else if (item.troubleEntityId) {
+    secondaryTemplate =
+      `{% set t = states('${item.troubleEntityId}') %}` +
+      `{{ 'Trouble' if t == 'on' else ('Unavailable' if t in ['unavailable', 'unknown', ''] else 'OK') }}`;
+  } else if (item.batteryEntityId) {
+    secondaryTemplate =
+      `{% set b = states('${item.batteryEntityId}') %}` +
+      `{{ 'Battery: ' ~ b if b not in ['None', 'none', 'unknown', 'unavailable', ''] else 'OK' }}`;
+  } else {
+    secondaryTemplate = "OK";
+  }
+
+  const literalColor =
+    troubleOn || batteryLower === "critical" || batteryLower === "low"
+      ? "red"
+      : batteryLower === "medium"
+        ? "amber"
+        : troubleUnknown && !hasBattery
+          ? "grey"
+          : "green";
+
+  let colorTemplate: string;
+  if (item.troubleEntityId && item.batteryEntityId) {
+    colorTemplate =
+      `{% set t = states('${item.troubleEntityId}') %}` +
+      `{% set b = states('${item.batteryEntityId}') | lower %}` +
+      `{% if t == 'on' or b in ['critical', 'low'] %}red{% elif b == 'medium' %}amber{% elif t in ['unavailable', 'unknown', ''] %}grey{% else %}green{% endif %}`;
+  } else if (item.troubleEntityId) {
+    colorTemplate =
+      `{% set t = states('${item.troubleEntityId}') %}` +
+      `{% if t == 'on' %}red{% elif t in ['unavailable', 'unknown', ''] %}grey{% else %}green{% endif %}`;
+  } else if (item.batteryEntityId) {
+    colorTemplate =
+      `{% set b = states('${item.batteryEntityId}') | lower %}` +
+      `{% if b in ['critical', 'low'] %}red{% elif b == 'medium' %}amber{% else %}green{% endif %}`;
+  } else {
+    colorTemplate = "green";
+  }
+
+  return {
+    type: mushroomCardType("template-card"),
+    ...(primaryEntity ? { entity: primaryEntity, entity_id: primaryEntity } : {}),
+    primary: title,
+    secondary: literal ? literalSecondary : secondaryTemplate,
+    icon: "mdi:dialpad",
+    icon_color: literal ? literalColor : colorTemplate,
+    tap_action: primaryEntity ? { action: "more-info" } : { action: "none" },
+    hold_action: { action: "none" },
+    double_tap_action: { action: "none" },
+    grid_options: gridFor(layout, title, [literalSecondary]),
+  };
+}
+
+function alarmSystemCards(
+  system: AlarmSystemItem,
+  states: Record<string, EntityState>,
+  roomName: string,
+  layout: RowLayout,
+): Record<string, unknown>[] {
+  const cards: Record<string, unknown>[] = [];
+  if (system.recentActivityEntityId) {
+    cards.push(alarmRecentActivityCard(system.recentActivityEntityId, states, roomName, layout, system.name));
+  }
+
+  const alertCards: Record<string, unknown>[] = [];
+  let sawSensorLowBattery = false;
+  for (const id of system.troubleEntityIds) {
+    if (states[id]?.state !== "on") continue;
+    const isSensorLowBattery = /_sensor_low_battery(?:_\d+)?$/.test(id);
+    if (isSensorLowBattery) sawSensorLowBattery = true;
+    alertCards.push(
+      alarmTroubleAlertCard(
+        id,
+        states,
+        roomName,
+        layout,
+        system.name,
+        isSensorLowBattery ? system.lowBatteryCountEntityId : undefined,
+      ),
+    );
+  }
+  if (!sawSensorLowBattery && system.lowBatteryCountEntityId && positiveCount(states[system.lowBatteryCountEntityId]) > 0) {
+    alertCards.push(
+      alarmCountCard(system.lowBatteryCountEntityId, states, roomName, layout, system.name, "mdi:battery-alert", "amber"),
+    );
+  }
+  if (system.criticalBatteryCountEntityId && positiveCount(states[system.criticalBatteryCountEntityId]) > 0) {
+    alertCards.push(
+      alarmCountCard(system.criticalBatteryCountEntityId, states, roomName, layout, system.name, "mdi:battery-alert", "red"),
+    );
+  }
+  if (system.autoOffTimersEntityId && positiveCount(states[system.autoOffTimersEntityId]) > 0) {
+    alertCards.push(
+      alarmCountCard(system.autoOffTimersEntityId, states, roomName, layout, system.name, "mdi:timer-outline", "amber"),
+    );
+  }
+  cards.push(...pairHalfWidthCards(alertCards));
+
+  if (system.actionButtonEntityIds.length > 0) {
+    cards.push(
+      ...pairHalfWidthCards(
+        system.actionButtonEntityIds.map((id) => alarmActionButtonCard(id, states, roomName, layout, system.name)),
+      ),
+    );
+  }
+  return cards;
+}
+
+function alarmCards(
+  sections: AreaSections,
+  states: Record<string, EntityState>,
+  roomName: string,
+  layout: RowLayout,
+): Record<string, unknown>[] {
+  const cards: Record<string, unknown>[] = [];
+  const panelAlerts: Record<string, unknown>[] = [];
+  for (const entity of sections.alarms) {
+    cards.push(
+      withDeviceSensors(
+        alarmControlPanelCard(entity, states, roomName),
+        sections.deviceSensors?.[entity],
+        states,
+        roomName,
+        entity,
+      ),
+    );
+    for (const troubleId of sections.alarmPanelTroubles?.[entity] ?? []) {
+      if (states[troubleId]?.state === "on") {
+        panelAlerts.push(alarmTroubleAlertCard(troubleId, states, roomName, layout));
+      }
+    }
+  }
+  if (panelAlerts.length > 0) cards.push(...pairHalfWidthCards(panelAlerts));
+
+  for (const system of sections.alarmSystems ?? []) {
+    cards.push(...alarmSystemCards(system, states, roomName, layout));
+  }
+
+  const keypads = sections.alarmKeypads ?? [];
+  if (keypads.length > 0) {
+    cards.push(...pairHalfWidthCards(keypads.map((item) => alarmKeypadCard(item, states, roomName, layout))));
+  }
+  return cards;
 }
 
 function vacuumCard(

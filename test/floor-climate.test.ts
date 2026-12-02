@@ -19,6 +19,7 @@ function emptySections(climate: string[] = []): AreaSections {
     automations: [],
     sensors: [],
     locks: [],
+    alarms: [],
     vacuums: [],
     buttons: [],
     scenes: [],

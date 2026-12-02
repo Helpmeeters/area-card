@@ -43,7 +43,7 @@ All three cards ship in one bundle (`area-card.js`), alongside prefixed vendor b
 
 Valid section IDs:
 
-`climate`, `lights`, `media`, `cameras`, `switches`, `occupancy`, `openings`, `satellites`, `sensors`, `locks`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`
+`climate`, `lights`, `media`, `cameras`, `switches`, `occupancy`, `openings`, `satellites`, `sensors`, `locks`, `alarms`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`
 
 ### `hide_sections`
 
@@ -55,7 +55,7 @@ Valid section IDs:
   - Hiding `helpers` removes that count from the subtitle and the popup section.
   - Hiding `automations` removes that piece from the subtitle and the popup section.
   - None of those six change the dot-row width.
-- Hiding `sensors`, `locks`, or `vacuums` removes both that dot and the popup section.
+- Hiding `sensors`, `locks`, `alarms`, or `vacuums` removes both that dot and the popup section.
 
 ### Collapsed Dot Row
 
@@ -69,7 +69,8 @@ The collapsed button keeps one 22px dot slot for every section except `climate`,
 6. `satellites`
 7. `sensors`
 8. `locks`
-9. `vacuums`
+9. `alarms`
+10. `vacuums`
 
 Each dot shows that section's icon:
 
@@ -82,6 +83,7 @@ Active criteria per dotted section:
 - **Cameras** (`cameras`): filled when a camera is `recording` or `streaming`; hollow ring when present but idle; invisible when the area has no camera.
 - **Other Sensors** (`sensors`): filled when any binary sensor in that section is `on`; hollow ring when present and no binary sensor is `on`; invisible when absent.
 - **Locks** (`locks`): filled when any lock is not `locked`, `unavailable`, or `unknown`.
+- **Alarms** (`alarms`): filled when any `alarm_control_panel` is not `disarmed`, `unavailable`, or `unknown`; hollow ring when disarmed (or when only companion alarm system/keypad devices are present); invisible when absent.
 - **Vacuums** (`vacuums`): filled when a vacuum is `cleaning`, `returning`, or `on`.
 
 Responsive layout on narrow cards:
@@ -130,7 +132,8 @@ Each popup section heading uses its section icon to the left of the title.
   - When the installed Kiosk Satellite Card is loaded, a satellite with a device renders as `custom:kiosk-satellite-card` with `device` set to the satellite device (the old `kiosk-redisplay` name and locally served builds are left unused).
   - `assist_satellite.<name>_assist_satellite` pairs with `media_player.<name>` (even if the player has no area). That player appears under **Media players** when Kiosk Satellite Card is not loaded or the satellite has no device. When Kiosk Satellite Card is loaded and showing Now Playing, the paired player is omitted from **Media players** (Now Playing remains shown while idle, off, unknown, or unavailable).
 - **Cameras**: each camera renders as a `picture-entity` card with `camera_view: auto`, showing its picture rather than only its name; tapping opens more-info.
-- **Other Sensors, Locks, Vacuums**: follow Satellites in that order. An Other Sensors row is an entity card (non-climate `sensor.*` and non-opening/occupancy `binary_sensor.*` entities), grouped by device under a device subheading when assigned to a named device. Lock and vacuum rows are full width.
+- **Other Sensors, Locks, Alarms, Vacuums**: follow Satellites in that order. An Other Sensors row is an entity card (non-climate `sensor.*` and non-opening/occupancy `binary_sensor.*` entities), grouped by device under a device subheading when assigned to a named device. Lock, alarm control panel, and vacuum rows are full width.
+- **Alarms & Companions**: each `alarm_control_panel` renders as a full-width `area-card-mushroom-alarm-control-panel-card` with supported arm modes derived from `supported_features`. Related Alarm.com Security System hub devices and Keypad devices assigned to the area render alongside the panel — showing Recent Activity, active trouble/health alerts (combining `sensor_low_battery` with `low_battery_count` devices without duplication and omitting inactive `off` problem sensors), non-debug action buttons (`Stop Alarms`, `Clear Alarms In Memory`), and Keypad trouble/battery rows (omitting `None` battery status and debug buttons). Active trouble alerts also surface an `Alarm Alerts` chip in **Status**.
 - **Buttons, Scenes, Scripts**: follow Vacuums, before Helpers. Tapping a button or input button presses it (holding opens more-info). Tapping a scene or script turns it on.
 - **Helpers & Automations**:
   - `input_boolean` helpers toggle from the icon while the rest of the row opens more-info.
@@ -182,7 +185,7 @@ For admin users in non-demo mode (and while the popup is not in edit mode), crea
      - **Green**: shows percentages on every row that has a battery (green `>= 70%`, yellow `30%–69%`, red `< 30%`).
      - **Yellow**: hides green percentages.
      - **Red**: hides green and yellow percentages (only red remains).
-     - Battery source is the `battery` device-class sensor on that row's device, or the row's own `battery_level` attribute when absent.
+     - Battery source is the `battery` device-class sensor on that row's device, the row's own `battery_level` attribute, or an enum `battery_status` sensor (`Critical`/`Low` = red, `Medium` = yellow, `High` = green, `None` hidden) when no numeric battery sensor is present.
      - Stored per area for the Home Assistant user across browsers.
   2. **Pencil icon** (left of gear): toggles edit mode, exposing:
      - **Card Background** selector (per-area setting, persisted per Home Assistant user across browsers):

@@ -17,14 +17,15 @@ Each card requires only the selection of an Area or Floor (or nothing at all for
 
 - **Automatic Area Discovery** — Pick an area and the card reads its name, icon, picture, and assigned entities, building a `#area-<area_id>` popup organized by domain with **Other Sensors** grouped by device. Boolean helpers toggle from the popup row icon, the same way on/off lights do; the rest of the row opens more-info. Template binary sensors respect **Show as** Occupancy / Opening so they land in those sections instead of Helpers.
 - **Adaptive Lighting** — Adaptive Lighting switches are swept out of **Switches** into one card per instance at the bottom of **Lights**: a Kelvin bar, live temperature and brightness, Color / Brightness / Sleep toggles with tooltips, and an expandable settings panel for min/max brightness, Kelvin range, and sleep settings.
-- **Status Dots & Tooltips** — Fixed-slot section dots (`lights`, `media`, `cameras`, `switches`, `openings`, `satellites`, `sensors`, `locks`, `vacuums`) with hover tooltips listing every row in that section, wrapping cleanly onto a second row on narrow cards.
+- **Status Dots & Tooltips** — Fixed-slot section dots (`lights`, `media`, `cameras`, `switches`, `openings`, `satellites`, `sensors`, `locks`, `alarms`, `vacuums`) with hover tooltips listing every row in that section, wrapping cleanly onto a second row on narrow cards.
+- **Alarm / Security Panels & Alarm.com Companions** — First-class `alarm_control_panel` support (section, arm/disarm controls, status dot, tooltip, floor rollup, and `While on` pinning) alongside related Alarm.com Security System and Keypad devices — surfacing recent activity, active trouble/health alerts, action buttons (`Stop Alarms`, `Clear Alarms In Memory`), and keypad trouble/battery status without clutter or debug noise.
 - **Subtitles & Presence Pill** — Compact subtitle with temperature and humidity readings, helper counts, and automation summaries, plus a presence pill (`Occupied`, light-inferred `Occupied?` with a lightbulb icon for rooms without occupancy sensors, recognized person name, relative last-seen, or `Clear`) on collapsed Area Cards and Floor headers with occupancy/lights tooltips.
 - **Bermuda BLE Room Tracking** — When [Bermuda BLE Trilateration](https://github.com/agittins/bermuda) is installed in Home Assistant, tracked devices (watches, iPads, iPhones, laptops, tags, etc.) automatically appear in the Area Card for the room in which Bermuda currently locates them — as a compact device-icon pill next to the presence pill (with a live distance tooltip) and under **Occupancy → Located here** in the popup, without altering occupancy sensor rollups or badges.
 - **Camera Detections** — Frigate detection count badges, recognized person identities, unreviewed review-queue badges, and active class tooltips overlaid on camera cards while keeping person occupancy linked to area presence.
 - **Create & Group Helpers** — Empty Scenes / Scripts / Helpers / Automations collapse into bottom **Add** chips; non-empty creatable sections get a heading plus that opens Home Assistant's create flow. Compatible sections can suggest **Create group** / **Ignore** for ungrouped entities (admin, non-demo).
 - **Edit Pencils** — Hover a manually created entity (automation, script, scene, group/template helper, and similar) to reveal a pencil that opens its HA editor page or entity Settings dialog.
 - **Pinning & Card Backgrounds** — Pin favorite entities under the area button (**Always** or **While on** with a 2-minute grace window), or pin secondary device sensors onto their singular primary entity's subtitle (**Pin to `<name>` chip**). Collapsed cards default to a live light-color averaging background (`Light tint`), with a separate **Card Background** selector in popup edit mode (`Light tint`, `Area picture`, `Media: <name>`, or `Camera: <name>`), which also sets the expanded popup background.
-- **Battery Overlay** — Toggleable per-area battery percentage badges (**Off**, **Green**, **Yellow**, **Red**) synced per user across browsers.
+- **Battery Overlay** — Toggleable per-area battery badges (**Off**, **Green**, **Yellow**, **Red**) supporting both numeric battery percentages and enum `battery_status` sensors (`Critical`/`Low`/`Medium`/`High`, hiding `None`), synced per user across browsers.
 - **Floor & Floors Cards** — Collapsible **Floor Card** with a rolled-up presence pill and median temperature and humidity in the floor header, plus a header options menu (**Areas when collapsed** stepper and **Sort by presence** toggle, falling back to recent light activity for rooms without occupancy sensors, synced per user across browsers) and floor-wide dot alignment — plus **Floors Card** to render every floor in registry order.
 
 ## Views
@@ -112,7 +113,7 @@ hide_sections:
   - satellites
 ```
 
-Valid `hide_sections` IDs: `climate`, `lights`, `media`, `cameras`, `switches`, `occupancy`, `openings`, `satellites`, `sensors`, `locks`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`.
+Valid `hide_sections` IDs: `climate`, `lights`, `media`, `cameras`, `switches`, `occupancy`, `openings`, `satellites`, `sensors`, `locks`, `alarms`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`.
 
 ### Demo Mode (`area-card`)
 

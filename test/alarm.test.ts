@@ -1,0 +1,824 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { buildBatteryIndex, shownBattery } from "../src/battery";
+import { buildButtonConfig } from "../src/button-config";
+import { sectionTooltipCards } from "../src/dot-tooltip";
+import { applyEntityOrderToSections, entityScopeMap } from "../src/entity-order";
+import { entityPinActive } from "../src/pin-visibility";
+import { alarmSupportedStates, buildPopupCards, sectionPopupCards } from "../src/popup-cards";
+import {
+  collapsedDotSlots,
+  dotTooltipLabel,
+  floorDotRow,
+  parseHideSections,
+  rollupLabel,
+  sectionHasEntities,
+  sectionRollups,
+  sectionTitle,
+  withoutSections,
+} from "../src/rollups";
+import {
+  classifyArea,
+  emptySections,
+  membershipKey,
+  type ClassifierHass,
+  type DeviceEntry,
+  type EntityState,
+  type RegistryEntry,
+} from "../src/sections";
+import { mushroomCardType } from "../src/tags";
+
+function state(entityId: string, value: string, attributes: Record<string, unknown> = {}): EntityState {
+  return { entity_id: entityId, state: value, attributes };
+}
+
+function entry(
+  entityId: string,
+  extra: Partial<RegistryEntry> = {},
+): RegistryEntry {
+  return {
+    entity_id: entityId,
+    area_id: null,
+    device_id: null,
+    platform: null,
+    entity_category: null,
+    disabled_by: null,
+    hidden_by: null,
+    ...extra,
+  };
+}
+
+function liveFrontEntryFixture(): ClassifierHass {
+  const devices: Record<string, DeviceEntry> = {
+    sys: {
+      id: "sys",
+      name: "Reutter's Home",
+      area_id: "front_door",
+      manufacturer: "Alarm.com",
+      model: "Security System",
+      via_device_id: null,
+    },
+    panel: {
+      id: "panel",
+      name: "Panel",
+      area_id: "front_door",
+      manufacturer: "",
+      model: null,
+      via_device_id: "sys",
+    },
+    kp1: {
+      id: "kp1",
+      name: "Reutter's Home (andrew.reutter@gmail.com)",
+      area_id: "front_door",
+      via_device_id: null,
+    },
+    kp2: {
+      id: "kp2",
+      name: "Reutter's Home (andrew.reutter@gmail.com)",
+      area_id: "front_door",
+      via_device_id: null,
+    },
+    door: {
+      id: "door",
+      name: "Front Door",
+      area_id: "front_door",
+      via_device_id: "panel",
+    },
+  };
+
+  const entities: RegistryEntry[] = [
+    // Alarm control panel + diagnostics
+    entry("alarm_control_panel.front_entry_panel", { device_id: "panel", platform: "alarmdotcom" }),
+    entry("sensor.front_entry_panel_panel_battery_status", {
+      device_id: "panel",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Panel Battery Status",
+    }),
+    entry("button.front_entry_panel_debug", {
+      device_id: "panel",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Debug",
+    }),
+    entry("binary_sensor.front_entry_panel_malfunction", {
+      device_id: "panel",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Malfunction",
+    }),
+    entry("binary_sensor.front_entry_panel_trouble", {
+      device_id: "panel",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Trouble",
+    }),
+
+    // Alarm.com System device (all diagnostic)
+    entry("sensor.front_entry_reutter_s_home_recent_activity", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Recent Activity",
+    }),
+    entry("sensor.front_entry_reutter_s_home_low_battery_count", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Low Battery Count",
+    }),
+    entry("sensor.front_entry_reutter_s_home_critical_battery_count", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Critical Battery Count",
+    }),
+    entry("sensor.front_entry_reutter_s_home_active_auto_off_timers", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Active Auto-Off Timers",
+    }),
+    entry("button.front_entry_reutter_s_home_stop_alarms", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Stop Alarms",
+    }),
+    entry("button.front_entry_reutter_s_home_clear_alarms_in_memory", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Clear Alarms In Memory",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_ac_failure", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "AC Failure",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_sensor_low_battery", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Sensor Low Battery",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_panel_low_battery", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Panel Low Battery",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_panel_not_responding", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Panel Not Responding",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_camera_not_reachable", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Camera Not Reachable",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_water_alert", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Water Alert",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_alarm_in_memory", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Alarm In Memory",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_smoke_sensor_reset", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Smoke Sensor Reset",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_battery_charging", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Battery Charging",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_sensor_not_responding", {
+      device_id: "sys",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Sensor Not Responding",
+    }),
+
+    // Keypad One
+    entry("sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_one_battery_status", {
+      device_id: "kp1",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Keypad One Battery Status",
+    }),
+    entry("button.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_one_debug", {
+      device_id: "kp1",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Keypad One Debug",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_trouble", {
+      device_id: "kp1",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Trouble",
+    }),
+
+    // Keypad Two
+    entry("sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_two_battery_status", {
+      device_id: "kp2",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Keypad Two Battery Status",
+    }),
+    entry("button.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_two_debug", {
+      device_id: "kp2",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Keypad Two Debug",
+    }),
+    entry("binary_sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_trouble_2", {
+      device_id: "kp2",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+      original_name: "Trouble",
+    }),
+
+    // Unrelated Alarm.com contact sensor in the same area (must stay in openings!)
+    entry("binary_sensor.front_entry_front_door", { device_id: "door", platform: "alarmdotcom" }),
+    entry("sensor.front_entry_front_door_battery_status", {
+      device_id: "door",
+      platform: "alarmdotcom",
+      entity_category: "diagnostic",
+    }),
+  ];
+
+  const states: Record<string, EntityState> = {
+    "alarm_control_panel.front_entry_panel": state("alarm_control_panel.front_entry_panel", "disarmed", {
+      friendly_name: "Panel",
+      supported_features: 3,
+      code_format: null,
+      code_arm_required: false,
+    }),
+    "sensor.front_entry_panel_panel_battery_status": state("sensor.front_entry_panel_panel_battery_status", "None", {
+      options: ["Critical", "Low", "Medium", "High", "None"],
+      device_class: "enum",
+      friendly_name: "Panel Panel Battery Status",
+    }),
+    "button.front_entry_panel_debug": state("button.front_entry_panel_debug", "unknown", {
+      icon: "mdi:bug",
+      friendly_name: "Panel Debug",
+    }),
+    "binary_sensor.front_entry_panel_malfunction": state("binary_sensor.front_entry_panel_malfunction", "off", {
+      device_class: "problem",
+      friendly_name: "Panel Malfunction",
+    }),
+    "binary_sensor.front_entry_panel_trouble": state("binary_sensor.front_entry_panel_trouble", "off", {
+      device_class: "problem",
+      friendly_name: "Panel Trouble",
+      active_count: 0,
+    }),
+    "sensor.front_entry_reutter_s_home_recent_activity": state(
+      "sensor.front_entry_reutter_s_home_recent_activity",
+      "Disarmed by Andrew Ruetter",
+      {
+        icon: "mdi:history",
+        friendly_name: "Reutter's Home Recent Activity",
+        recent_events: [{ description: "Disarmed by Andrew Ruetter", event_type_name: "Disarmed" }],
+      },
+    ),
+    "sensor.front_entry_reutter_s_home_low_battery_count": state(
+      "sensor.front_entry_reutter_s_home_low_battery_count",
+      "4",
+      {
+        unit_of_measurement: "devices",
+        devices: ["Downstairs Patio Door", "Downstairs Window", "Garage Door", "Motion Detector"],
+        friendly_name: "Reutter's Home Low Battery Count",
+      },
+    ),
+    "sensor.front_entry_reutter_s_home_critical_battery_count": state(
+      "sensor.front_entry_reutter_s_home_critical_battery_count",
+      "0",
+      {
+        unit_of_measurement: "devices",
+        devices: [],
+        friendly_name: "Reutter's Home Critical Battery Count",
+      },
+    ),
+    "sensor.front_entry_reutter_s_home_active_auto_off_timers": state(
+      "sensor.front_entry_reutter_s_home_active_auto_off_timers",
+      "0",
+      {
+        unit_of_measurement: "timers",
+        icon: "mdi:timer-outline",
+        friendly_name: "Reutter's Home Active Auto-Off Timers",
+      },
+    ),
+    "button.front_entry_reutter_s_home_stop_alarms": state(
+      "button.front_entry_reutter_s_home_stop_alarms",
+      "unknown",
+      { icon: "mdi:alarm-off", friendly_name: "Reutter's Home Stop Alarms" },
+    ),
+    "button.front_entry_reutter_s_home_clear_alarms_in_memory": state(
+      "button.front_entry_reutter_s_home_clear_alarms_in_memory",
+      "unknown",
+      { icon: "mdi:alarm-light-off", friendly_name: "Reutter's Home Clear Alarms In Memory" },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_ac_failure": state(
+      "binary_sensor.front_entry_reutter_s_home_ac_failure",
+      "off",
+      { device_class: "problem", friendly_name: "Reutter's Home AC Failure", active_count: 0 },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_sensor_low_battery": state(
+      "binary_sensor.front_entry_reutter_s_home_sensor_low_battery",
+      "on",
+      { device_class: "problem", friendly_name: "Reutter's Home Sensor Low Battery", active_count: 4 },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_panel_low_battery": state(
+      "binary_sensor.front_entry_reutter_s_home_panel_low_battery",
+      "off",
+      { device_class: "problem", friendly_name: "Reutter's Home Panel Low Battery", active_count: 0 },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_panel_not_responding": state(
+      "binary_sensor.front_entry_reutter_s_home_panel_not_responding",
+      "off",
+      { device_class: "problem", friendly_name: "Reutter's Home Panel Not Responding", active_count: 0 },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_camera_not_reachable": state(
+      "binary_sensor.front_entry_reutter_s_home_camera_not_reachable",
+      "on",
+      { device_class: "problem", friendly_name: "Reutter's Home Camera Not Reachable", active_count: 1 },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_water_alert": state(
+      "binary_sensor.front_entry_reutter_s_home_water_alert",
+      "off",
+      { device_class: "problem", friendly_name: "Reutter's Home Water Alert", active_count: 0 },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_alarm_in_memory": state(
+      "binary_sensor.front_entry_reutter_s_home_alarm_in_memory",
+      "off",
+      { device_class: "problem", friendly_name: "Reutter's Home Alarm In Memory", active_count: 0 },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_smoke_sensor_reset": state(
+      "binary_sensor.front_entry_reutter_s_home_smoke_sensor_reset",
+      "off",
+      { device_class: "problem", friendly_name: "Reutter's Home Smoke Sensor Reset", active_count: 0 },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_battery_charging": state(
+      "binary_sensor.front_entry_reutter_s_home_battery_charging",
+      "off",
+      { device_class: "problem", friendly_name: "Reutter's Home Battery Charging", active_count: 0 },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_sensor_not_responding": state(
+      "binary_sensor.front_entry_reutter_s_home_sensor_not_responding",
+      "off",
+      { device_class: "problem", friendly_name: "Reutter's Home Sensor Not Responding", active_count: 0 },
+    ),
+    "sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_one_battery_status": state(
+      "sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_one_battery_status",
+      "None",
+      {
+        options: ["Critical", "Low", "Medium", "High", "None"],
+        device_class: "enum",
+        friendly_name: "Reutter's Home (andrew.reutter@gmail.com) Keypad One Battery Status",
+      },
+    ),
+    "button.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_one_debug": state(
+      "button.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_one_debug",
+      "unknown",
+      { icon: "mdi:bug", friendly_name: "Reutter's Home (andrew.reutter@gmail.com) Keypad One Debug" },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_trouble": state(
+      "binary_sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_trouble",
+      "off",
+      { device_class: "problem", friendly_name: "Reutter's Home (andrew.reutter@gmail.com) Trouble" },
+    ),
+    "sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_two_battery_status": state(
+      "sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_two_battery_status",
+      "Low",
+      {
+        options: ["Critical", "Low", "Medium", "High", "None"],
+        device_class: "enum",
+        friendly_name: "Reutter's Home (andrew.reutter@gmail.com) Keypad Two Battery Status",
+      },
+    ),
+    "button.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_two_debug": state(
+      "button.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_two_debug",
+      "unknown",
+      { icon: "mdi:bug", friendly_name: "Reutter's Home (andrew.reutter@gmail.com) Keypad Two Debug" },
+    ),
+    "binary_sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_trouble_2": state(
+      "binary_sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_trouble_2",
+      "off",
+      { device_class: "problem", friendly_name: "Reutter's Home (andrew.reutter@gmail.com) Trouble" },
+    ),
+    "binary_sensor.front_entry_front_door": state("binary_sensor.front_entry_front_door", "off", {
+      device_class: "door",
+      friendly_name: "Front Door",
+    }),
+    "sensor.front_entry_front_door_battery_status": state("sensor.front_entry_front_door_battery_status", "None", {
+      options: ["Critical", "Low", "Medium", "High", "None"],
+      device_class: "enum",
+      friendly_name: "Front Door Battery Status",
+    }),
+  };
+
+  return {
+    areas: { front_door: { area_id: "front_door", name: "Front Entry" } },
+    devices,
+    entities,
+    states,
+  };
+}
+
+describe("alarm_control_panel & Alarm.com system/keypad classification", () => {
+  it("classifies the alarm panel, system hub, and keypads without cluttering other sections", () => {
+    const hass = liveFrontEntryFixture();
+    const sections = classifyArea(hass, "front_door");
+
+    assert.deepEqual(sections.alarms, ["alarm_control_panel.front_entry_panel"]);
+    assert.deepEqual(sections.alarmPanelTroubles, {
+      "alarm_control_panel.front_entry_panel": [
+        "binary_sensor.front_entry_panel_malfunction",
+        "binary_sensor.front_entry_panel_trouble",
+      ],
+    });
+    assert.equal(sections.alarmSystems?.length, 1);
+    const sys = sections.alarmSystems![0];
+    assert.equal(sys.deviceId, "sys");
+    assert.equal(sys.name, "Reutter's Home");
+    assert.equal(sys.recentActivityEntityId, "sensor.front_entry_reutter_s_home_recent_activity");
+    assert.equal(sys.lowBatteryCountEntityId, "sensor.front_entry_reutter_s_home_low_battery_count");
+    assert.equal(sys.criticalBatteryCountEntityId, "sensor.front_entry_reutter_s_home_critical_battery_count");
+    assert.equal(sys.autoOffTimersEntityId, "sensor.front_entry_reutter_s_home_active_auto_off_timers");
+    assert.equal(sys.troubleEntityIds.length, 10);
+    assert.deepEqual(sys.actionButtonEntityIds, [
+      "button.front_entry_reutter_s_home_stop_alarms",
+      "button.front_entry_reutter_s_home_clear_alarms_in_memory",
+    ]);
+
+    assert.equal(sections.alarmKeypads?.length, 2);
+    assert.deepEqual(
+      sections.alarmKeypads!.map((k) => ({ name: k.name, deviceId: k.deviceId })),
+      [
+        { name: "Keypad One", deviceId: "kp1" },
+        { name: "Keypad Two", deviceId: "kp2" },
+      ],
+    );
+    assert.equal(
+      sections.alarmKeypads![0].batteryEntityId,
+      "sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_keypad_one_battery_status",
+    );
+    assert.equal(
+      sections.alarmKeypads![0].troubleEntityId,
+      "binary_sensor.front_entry_reutter_s_home_andrew_reutter_gmail_com_trouble",
+    );
+
+    // Zero leakage into Other Sensors or Buttons; door stays in Openings
+    assert.deepEqual(sections.sensors, []);
+    assert.deepEqual(sections.buttons, []);
+    assert.deepEqual(sections.openings, ["binary_sensor.front_entry_front_door"]);
+  });
+
+  it("updates membershipKey when alarm companions change", () => {
+    const hass = liveFrontEntryFixture();
+    const s1 = classifyArea(hass, "front_door");
+    const s2 = { ...s1, alarmKeypads: s1.alarmKeypads?.slice(0, 1) };
+    assert.notEqual(
+      membershipKey("front_door", "Front Entry", "mdi:door", s1),
+      membershipKey("front_door", "Front Entry", "mdi:door", s2),
+    );
+  });
+});
+
+describe("alarm popup rendering", () => {
+  it("derives supported arm modes from supported_features and falls back cleanly", () => {
+    assert.deepEqual(alarmSupportedStates(state("alarm_control_panel.a", "disarmed", { supported_features: 3 })), [
+      "armed_home",
+      "armed_away",
+    ]);
+    assert.deepEqual(alarmSupportedStates(state("alarm_control_panel.a", "disarmed", { supported_features: 63 })), [
+      "armed_home",
+      "armed_away",
+      "armed_night",
+      "armed_vacation",
+      "armed_custom_bypass",
+    ]);
+    assert.deepEqual(alarmSupportedStates(state("alarm_control_panel.a", "disarmed")), [
+      "armed_home",
+      "armed_away",
+    ]);
+  });
+
+  it("renders the panel, recent activity, active trouble alerts, action buttons, and keypads cleanly", () => {
+    const hass = liveFrontEntryFixture();
+    const sections = classifyArea(hass, "front_door");
+    const cards = buildPopupCards(sections, hass.states!, "Front Entry", new Set(), {
+      literalState: true,
+      viewportWidth: 900,
+    });
+
+    // Status section includes Alarms 0/1 Armed + 2 Alarm Alerts
+    const chipsCard = cards.find((c) => c.type === mushroomCardType("chips-card")) as
+      | { chips: Array<{ content: string; icon: string }> }
+      | undefined;
+    assert.ok(chipsCard);
+    assert.equal(chipsCard.chips.some((c) => c.content === "Alarms 0/1 Armed"), true);
+    assert.equal(chipsCard.chips.some((c) => c.content === "2 Alarm Alerts"), true);
+
+    const alarmSection = sectionPopupCards("alarms", sections, hass.states!, "Front Entry", new Set(), {
+      literalState: true,
+      viewportWidth: 900,
+    });
+    assert.equal(alarmSection[0].title, "Alarms");
+
+    const body = alarmSection.slice(1);
+
+    // 1. Alarm control panel card
+    const panelCard = body.find((c) => c.type === mushroomCardType("alarm-control-panel-card"));
+    assert.ok(panelCard);
+    assert.equal(panelCard.entity, "alarm_control_panel.front_entry_panel");
+    assert.deepEqual(panelCard.states, ["armed_home", "armed_away"]);
+    assert.deepEqual(panelCard.grid_options, { columns: 12 });
+
+    // 2. Recent Activity card (prefix stripped)
+    const activityCard = body.find((c) => c.entity === "sensor.front_entry_reutter_s_home_recent_activity");
+    assert.ok(activityCard);
+    assert.equal(activityCard.primary, "Recent Activity");
+    assert.equal(activityCard.secondary, "Disarmed by Andrew Ruetter");
+
+    // 3. Active trouble alerts only (2 active; 8 off omitted; low_battery_count merged without duplication)
+    const lowBatAlert = body.find((c) => c.entity === "binary_sensor.front_entry_reutter_s_home_sensor_low_battery");
+    assert.ok(lowBatAlert);
+    assert.equal(lowBatAlert.primary, "Sensor Low Battery");
+    assert.match(String(lowBatAlert.secondary), /4 devices.*Downstairs Patio Door/);
+    assert.equal(
+      body.some((c) => c.entity === "sensor.front_entry_reutter_s_home_low_battery_count"),
+      false,
+    );
+
+    const camAlert = body.find((c) => c.entity === "binary_sensor.front_entry_reutter_s_home_camera_not_reachable");
+    assert.ok(camAlert);
+    assert.equal(camAlert.primary, "Camera Not Reachable");
+    assert.equal(camAlert.secondary, "Problem · 1 active");
+
+    // Off trouble sensors and 0-count sensors stay out
+    assert.equal(body.some((c) => c.entity === "binary_sensor.front_entry_reutter_s_home_ac_failure"), false);
+    assert.equal(body.some((c) => c.entity === "sensor.front_entry_reutter_s_home_critical_battery_count"), false);
+    assert.equal(body.some((c) => c.entity === "sensor.front_entry_reutter_s_home_active_auto_off_timers"), false);
+
+    // 4. Action buttons with system prefix stripped and button.press tap action
+    const stopBtn = body.find((c) => c.entity === "button.front_entry_reutter_s_home_stop_alarms");
+    assert.ok(stopBtn);
+    assert.equal(stopBtn.primary, "Stop Alarms");
+    assert.deepEqual(stopBtn.tap_action, {
+      action: "perform-action",
+      perform_action: "button.press",
+      target: { entity_id: "button.front_entry_reutter_s_home_stop_alarms" },
+    });
+
+    const clearBtn = body.find((c) => c.entity === "button.front_entry_reutter_s_home_clear_alarms_in_memory");
+    assert.ok(clearBtn);
+    assert.equal(clearBtn.primary, "Clear Alarms In Memory");
+
+    // 5. Keypads: Keypad One (None battery -> "OK"), Keypad Two (Low battery -> "OK · Battery: Low", red)
+    const kp1Card = body.find((c) => c.primary === "Keypad One");
+    assert.ok(kp1Card);
+    assert.equal(kp1Card.secondary, "OK");
+    assert.equal(kp1Card.icon_color, "green");
+
+    const kp2Card = body.find((c) => c.primary === "Keypad Two");
+    assert.ok(kp2Card);
+    assert.equal(kp2Card.secondary, "OK · Battery: Low");
+    assert.equal(kp2Card.icon_color, "red");
+  });
+
+  it("shows panel malfunction/trouble alerts only when on", () => {
+    const hass = liveFrontEntryFixture();
+    hass.states!["binary_sensor.front_entry_panel_malfunction"] = state(
+      "binary_sensor.front_entry_panel_malfunction",
+      "on",
+      { device_class: "problem", friendly_name: "Panel Malfunction" },
+    );
+    const sections = classifyArea(hass, "front_door");
+    const cards = sectionPopupCards("alarms", sections, hass.states!, "Front Entry", new Set(), {
+      literalState: true,
+      viewportWidth: 900,
+    });
+    assert.equal(cards.some((c) => c.entity === "binary_sensor.front_entry_panel_malfunction"), true);
+    assert.equal(cards.some((c) => c.entity === "binary_sensor.front_entry_panel_trouble"), false);
+  });
+});
+
+describe("alarm rollups, dots, tooltips, hide_sections, floor rollup, and pin visibility", () => {
+  it("marks armed/pending/triggered active and disarmed/unavailable hollow", () => {
+    const sections = {
+      ...emptySections(),
+      alarms: ["alarm_control_panel.home", "alarm_control_panel.garage"],
+    };
+    const armedStates = {
+      "alarm_control_panel.home": state("alarm_control_panel.home", "armed_away"),
+      "alarm_control_panel.garage": state("alarm_control_panel.garage", "disarmed"),
+    };
+    const rollups = sectionRollups(sections, armedStates);
+    const alarmRollup = rollups.find((r) => r.id === "alarms");
+    assert.ok(alarmRollup);
+    assert.equal(rollupLabel(alarmRollup), "Alarms 1/2 Armed");
+    assert.equal(dotTooltipLabel("bubble-sub-button area-dot-alarms-on", rollups), "Alarms 1/2 Armed");
+
+    const slots = collapsedDotSlots([]);
+    const btn = buildButtonConfig({
+      areaId: "entry",
+      name: "Entry",
+      icon: "mdi:door",
+      sections,
+      states: armedStates,
+      dotSlots: slots,
+    });
+    const dots = btn.sub_button as Array<{ css_class: string }>;
+    assert.equal(dots[slots.indexOf("alarms")]?.css_class, "area-dot-alarms-on");
+
+    // All disarmed -> hollow dot
+    const disarmedStates = {
+      "alarm_control_panel.home": state("alarm_control_panel.home", "disarmed"),
+      "alarm_control_panel.garage": state("alarm_control_panel.garage", "unavailable"),
+    };
+    const offBtn = buildButtonConfig({
+      areaId: "entry",
+      name: "Entry",
+      icon: "mdi:door",
+      sections,
+      states: disarmedStates,
+      dotSlots: slots,
+    });
+    const offDots = offBtn.sub_button as Array<{ css_class: string }>;
+    assert.equal(offDots[slots.indexOf("alarms")]?.css_class, "area-dot-alarms-off");
+
+    // Floor rollup aggregates across areas
+    const floorDots = floorDotRow(slots, [
+      sectionRollups(sections, armedStates),
+      sectionRollups({ ...emptySections(), alarms: ["alarm_control_panel.barn"] }, {
+        "alarm_control_panel.barn": state("alarm_control_panel.barn", "triggered"),
+      }),
+    ]);
+    const floorAlarm = floorDots.find((d) => d.id === "alarms");
+    assert.equal(floorAlarm?.state, "on");
+    assert.equal(floorAlarm?.label, "Alarms 2/3 Armed");
+  });
+
+  it("supports hide_sections, dot tooltips, entity order, and while-on pinning for alarms", () => {
+    assert.equal(sectionTitle("alarms"), "Alarms");
+    assert.deepEqual(parseHideSections(["alarms"]), ["alarms"]);
+    assert.equal(collapsedDotSlots(["alarms"]).includes("alarms"), false);
+
+    const hass = liveFrontEntryFixture();
+    const sections = classifyArea(hass, "front_door");
+    assert.equal(sectionHasEntities("alarms", sections), true);
+
+    const hidden = withoutSections(sections, ["alarms"]);
+    assert.equal(sectionHasEntities("alarms", hidden), false);
+    assert.deepEqual(hidden.alarms, []);
+    assert.equal(hidden.alarmSystems, undefined);
+    assert.equal(hidden.alarmKeypads, undefined);
+    assert.equal(hidden.alarmPanelTroubles, undefined);
+
+    // Dot tooltip cards
+    const tip = sectionTooltipCards("alarms", {
+      sections,
+      states: hass.states!,
+      roomName: "Front Entry",
+      literalState: true,
+    });
+    assert.ok(tip && tip.length > 1);
+    assert.equal(tip[0].title, "Alarms");
+
+    // Entity ordering
+    const scopeMap = entityScopeMap(sections);
+    assert.equal(scopeMap.get("alarm_control_panel.front_entry_panel"), "alarms");
+    const reordered = applyEntityOrderToSections(
+      { ...emptySections(), alarms: ["alarm_control_panel.a", "alarm_control_panel.b"] },
+      { alarms: ["alarm_control_panel.b", "alarm_control_panel.a"] },
+    );
+    assert.deepEqual(reordered.alarms, ["alarm_control_panel.b", "alarm_control_panel.a"]);
+
+    // While-on pin visibility
+    assert.equal(entityPinActive("alarm_control_panel.front_entry_panel", "disarmed"), false);
+    assert.equal(entityPinActive("alarm_control_panel.front_entry_panel", "unavailable"), false);
+    assert.equal(entityPinActive("alarm_control_panel.front_entry_panel", "armed_home"), true);
+    assert.equal(entityPinActive("alarm_control_panel.front_entry_panel", "armed_away"), true);
+    assert.equal(entityPinActive("alarm_control_panel.front_entry_panel", "triggered"), true);
+  });
+
+  it("supports areas that have only an Alarm.com system or keypad device without a panel", () => {
+    const hass: ClassifierHass = {
+      devices: {
+        kp: { id: "kp", name: "Hallway Keypad", area_id: "hall" },
+      },
+      entities: [
+        entry("sensor.hall_keypad_battery_status", { device_id: "kp", entity_category: "diagnostic" }),
+        entry("binary_sensor.hall_keypad_trouble", { device_id: "kp", entity_category: "diagnostic" }),
+      ],
+      states: {
+        "sensor.hall_keypad_battery_status": state("sensor.hall_keypad_battery_status", "High", {
+          device_class: "enum",
+          options: ["Critical", "Low", "Medium", "High", "None"],
+        }),
+        "binary_sensor.hall_keypad_trouble": state("binary_sensor.hall_keypad_trouble", "off", {
+          device_class: "problem",
+        }),
+      },
+    };
+    const sections = classifyArea(hass, "hall");
+    assert.equal(sectionHasEntities("alarms", sections), true);
+    const rollups = sectionRollups(sections, hass.states!);
+    const alarmRollup = rollups.find((r) => r.id === "alarms");
+    assert.equal(alarmRollup?.dotOnly, true);
+  });
+});
+
+describe("enum battery_status support", () => {
+  it("maps Critical/Low/Medium/High to battery levels, hides None, and prefers numeric battery sensors", () => {
+    const hass: ClassifierHass = {
+      entities: [
+        entry("binary_sensor.patio_door", { device_id: "dev-low" }),
+        entry("sensor.patio_door_battery_status", { device_id: "dev-low", entity_category: "diagnostic" }),
+        entry("binary_sensor.front_door", { device_id: "dev-none" }),
+        entry("sensor.front_door_battery_status", { device_id: "dev-none", entity_category: "diagnostic" }),
+        entry("binary_sensor.window", { device_id: "dev-med" }),
+        entry("sensor.window_battery_status", { device_id: "dev-med", entity_category: "diagnostic" }),
+        entry("binary_sensor.back_door", { device_id: "dev-high" }),
+        entry("sensor.back_door_battery_status", { device_id: "dev-high", entity_category: "diagnostic" }),
+        entry("climate.thermostat", { device_id: "dev-both" }),
+        entry("sensor.thermostat_battery", { device_id: "dev-both", device_class: "battery", entity_category: "diagnostic" }),
+        entry("sensor.thermostat_battery_status", { device_id: "dev-both", entity_category: "diagnostic" }),
+      ],
+      states: {
+        "binary_sensor.patio_door": state("binary_sensor.patio_door", "off"),
+        "sensor.patio_door_battery_status": state("sensor.patio_door_battery_status", "Low", {
+          device_class: "enum",
+          options: ["Critical", "Low", "Medium", "High", "None"],
+        }),
+        "binary_sensor.front_door": state("binary_sensor.front_door", "off"),
+        "sensor.front_door_battery_status": state("sensor.front_door_battery_status", "None", {
+          device_class: "enum",
+          options: ["Critical", "Low", "Medium", "High", "None"],
+        }),
+        "binary_sensor.window": state("binary_sensor.window", "off"),
+        "sensor.window_battery_status": state("sensor.window_battery_status", "Medium", {
+          device_class: "enum",
+          options: ["Critical", "Low", "Medium", "High", "None"],
+        }),
+        "binary_sensor.back_door": state("binary_sensor.back_door", "off"),
+        "sensor.back_door_battery_status": state("sensor.back_door_battery_status", "High", {
+          device_class: "enum",
+          options: ["Critical", "Low", "Medium", "High", "None"],
+        }),
+        "climate.thermostat": state("climate.thermostat", "cool"),
+        "sensor.thermostat_battery": state("sensor.thermostat_battery", "65", {
+          device_class: "battery",
+          unit_of_measurement: "%",
+        }),
+        "sensor.thermostat_battery_status": state("sensor.thermostat_battery_status", "None", {
+          device_class: "enum",
+          options: ["Critical", "Low", "Medium", "High", "None"],
+        }),
+      },
+    };
+
+    const index = buildBatteryIndex(hass);
+
+    assert.deepEqual(shownBattery(index, hass, "binary_sensor.patio_door", "red"), {
+      percent: null,
+      level: "red",
+      label: "Low",
+    });
+    assert.equal(shownBattery(index, hass, "binary_sensor.front_door", "green"), null);
+    assert.deepEqual(shownBattery(index, hass, "binary_sensor.window", "yellow"), {
+      percent: null,
+      level: "yellow",
+      label: "Medium",
+    });
+    assert.equal(shownBattery(index, hass, "binary_sensor.window", "red"), null);
+    assert.deepEqual(shownBattery(index, hass, "binary_sensor.back_door", "green"), {
+      percent: null,
+      level: "green",
+      label: "High",
+    });
+    assert.equal(shownBattery(index, hass, "binary_sensor.back_door", "yellow"), null);
+
+    // Numeric battery sensor wins over enum battery_status
+    assert.deepEqual(shownBattery(index, hass, "climate.thermostat", "yellow"), {
+      percent: 65,
+      level: "yellow",
+      label: "65%",
+    });
+  });
+});

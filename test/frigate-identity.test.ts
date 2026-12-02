@@ -196,6 +196,7 @@ describe("Frigate identity decoration", () => {
       sensorDevices: [],
       absorbedSensors: {},
       locks: [],
+      alarms: [],
       vacuums: [],
       buttons: [],
       scenes: [],

@@ -25,6 +25,7 @@ const DOT_ORDER = [
   "satellites",
   "sensors",
   "locks",
+  "alarms",
   "vacuums",
 ] as const;
 
@@ -40,6 +41,7 @@ const POPUP_TITLES = [
   "Satellites",
   "Other Sensors",
   "Locks",
+  "Alarms",
   "Vacuums",
   "Buttons",
   "Scenes",
@@ -144,6 +146,7 @@ describe("demo config", () => {
         "area-dot-satellites-off",
         "area-dot-sensors-on",
         "area-dot-locks-on",
+        "area-dot-alarms-on",
         "area-dot-vacuums-on",
       ],
     );

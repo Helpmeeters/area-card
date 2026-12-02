@@ -7,8 +7,11 @@ export type BatteryMode = "off" | "green" | "yellow" | "red";
 export type BatteryLevel = "green" | "yellow" | "red";
 
 export interface BatteryReading {
-  percent: number;
+  /** Rounded percentage (0–100) for numeric batteries, or `null` for enum battery_status sensors. */
+  percent: number | null;
   level: BatteryLevel;
+  /** Formatted readout shown on the row (e.g. `"82%"` or `"Low"`). */
+  label: string;
 }
 
 export const BATTERY_LEVEL_COLOR: Record<BatteryLevel, string> = {
@@ -17,11 +20,21 @@ export const BATTERY_LEVEL_COLOR: Record<BatteryLevel, string> = {
   red: "var(--state-sensor-battery-low-color, var(--red-color, #f44336))",
 };
 
+interface EnumBatteryEntry {
+  label: string;
+  level: BatteryLevel;
+  rank: number;
+}
+
 export interface BatteryIndex {
   /** Battery-sensor entity → its own rounded percent. */
   own: Map<string, number>;
   /** Device → lowest battery-sensor percent on that device. */
   byDevice: Map<string, number>;
+  /** Enum battery_status entity → parsed level/label. */
+  enumOwn: Map<string, EnumBatteryEntry>;
+  /** Device → worst enum battery_status on that device. */
+  enumByDevice: Map<string, EnumBatteryEntry>;
   deviceOf: Map<string, string>;
 }
 
@@ -36,7 +49,7 @@ export function parseBatteryMode(value: unknown): BatteryMode {
   return "off";
 }
 
-/** The percent that should be drawn for this mode. Off and suppressed levels return null. */
+/** The percent or enum status that should be drawn for this mode. Off and suppressed levels return null. */
 export function shownBattery(
   index: BatteryIndex,
   hass: ClassifierHass,
@@ -45,11 +58,28 @@ export function shownBattery(
 ): BatteryReading | null {
   if (mode === "off") return null;
   const percent = batteryPercent(index, hass, entityId);
-  if (percent === null) return null;
-  const level = batteryLevel(percent);
-  if (mode === "yellow" && level === "green") return null;
-  if (mode === "red" && level !== "red") return null;
-  return { percent, level };
+  if (percent !== null) {
+    const level = batteryLevel(percent);
+    if (mode === "yellow" && level === "green") return null;
+    if (mode === "red" && level !== "red") return null;
+    return { percent, level, label: `${percent}%` };
+  }
+  const enumEntry = enumBattery(index, entityId);
+  if (!enumEntry) return null;
+  if (mode === "yellow" && enumEntry.level === "green") return null;
+  if (mode === "red" && enumEntry.level !== "red") return null;
+  return { percent: null, level: enumEntry.level, label: enumEntry.label };
+}
+
+function enumBattery(index: BatteryIndex, entityId: string): EnumBatteryEntry | null {
+  const own = index.enumOwn.get(entityId);
+  if (own) return own;
+  const deviceId = index.deviceOf.get(entityId);
+  if (deviceId) {
+    const sibling = index.enumByDevice.get(deviceId);
+    if (sibling) return sibling;
+  }
+  return null;
 }
 
 /**
@@ -71,21 +101,58 @@ export function buildBatteryIndex(hass: ClassifierHass): BatteryIndex {
   const index: BatteryIndex = {
     own: new Map(),
     byDevice: new Map(),
+    enumOwn: new Map(),
+    enumByDevice: new Map(),
     deviceOf: new Map(),
   };
   const states = hass.states ?? {};
   for (const entry of registryEntries(hass)) {
     if (!entry.entity_id) continue;
     if (entry.device_id) index.deviceOf.set(entry.entity_id, entry.device_id);
-    if (!isBatterySensor(entry, states[entry.entity_id])) continue;
-    const percent = percentFromState(states[entry.entity_id]);
-    if (percent === null) continue;
-    index.own.set(entry.entity_id, percent);
-    if (!entry.device_id) continue;
-    const current = index.byDevice.get(entry.device_id);
-    if (current === undefined || percent < current) index.byDevice.set(entry.device_id, percent);
+    const state = states[entry.entity_id];
+    if (isBatterySensor(entry, state)) {
+      const percent = percentFromState(state);
+      if (percent === null) continue;
+      index.own.set(entry.entity_id, percent);
+      if (!entry.device_id) continue;
+      const current = index.byDevice.get(entry.device_id);
+      if (current === undefined || percent < current) index.byDevice.set(entry.device_id, percent);
+      continue;
+    }
+    if (isEnumBatteryStatusSensor(entry, state)) {
+      const parsed = enumBatteryFromState(state);
+      if (!parsed) continue;
+      index.enumOwn.set(entry.entity_id, parsed);
+      if (!entry.device_id) continue;
+      const current = index.enumByDevice.get(entry.device_id);
+      if (!current || parsed.rank < current.rank) index.enumByDevice.set(entry.device_id, parsed);
+    }
   }
   return index;
+}
+
+const ENUM_BATTERY_MAP: Record<string, EnumBatteryEntry> = {
+  critical: { label: "Critical", level: "red", rank: 0 },
+  low: { label: "Low", level: "red", rank: 1 },
+  medium: { label: "Medium", level: "yellow", rank: 2 },
+  high: { label: "High", level: "green", rank: 3 },
+};
+
+function isEnumBatteryStatusSensor(entry: RegistryEntry, state: EntityState | undefined): boolean {
+  if (!entry.entity_id.startsWith("sensor.")) return false;
+  if (entry.entity_id.endsWith("_battery_status")) return true;
+  if (deviceClass(entry, state) !== "enum") return false;
+  const options = state?.attributes?.options;
+  if (!Array.isArray(options)) return false;
+  const lower = new Set(options.filter((v): v is string => typeof v === "string").map((v) => v.toLowerCase()));
+  return (lower.has("critical") || lower.has("low")) && lower.has("high") && entry.entity_id.includes("battery");
+}
+
+function enumBatteryFromState(state: EntityState | undefined): EnumBatteryEntry | null {
+  if (!state || typeof state.state !== "string") return null;
+  const key = state.state.trim().toLowerCase();
+  if (!key || key === "none" || key === "unknown" || key === "unavailable") return null;
+  return ENUM_BATTERY_MAP[key] ?? null;
 }
 
 function attributePercent(state: EntityState | undefined): number | null {

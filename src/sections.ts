@@ -19,14 +19,18 @@ export interface RegistryEntry {
   disabled_by?: string | null;
   device_class?: string | null;
   original_device_class?: string | null;
+  original_name?: string | null;
+  name?: string | null;
 }
 
 export interface DeviceEntry {
   id: string;
   area_id?: string | null;
   manufacturer?: string | null;
+  model?: string | null;
   name?: string | null;
   name_by_user?: string | null;
+  via_device_id?: string | null;
 }
 
 export interface EntityState {
@@ -119,6 +123,26 @@ export interface AdaptiveLightingGroup {
   extraEntityIds?: string[];
 }
 
+/** One Alarm System hub device (e.g. Alarm.com Security System) in the area. */
+export interface AlarmSystemItem {
+  deviceId: string;
+  name: string;
+  recentActivityEntityId?: string;
+  lowBatteryCountEntityId?: string;
+  criticalBatteryCountEntityId?: string;
+  autoOffTimersEntityId?: string;
+  troubleEntityIds: string[];
+  actionButtonEntityIds: string[];
+}
+
+/** One Alarm Keypad device assigned to the area. */
+export interface AlarmKeypadItem {
+  deviceId: string;
+  name: string;
+  troubleEntityId?: string;
+  batteryEntityId?: string;
+}
+
 export interface AreaSections {
   climate: string[];
   lights: string[];
@@ -146,6 +170,13 @@ export interface AreaSections {
   /** Other Sensors absorbed into a single main-section entity on the same device. */
   deviceSensors?: Record<string, string[]>;
   locks: string[];
+  alarms: string[];
+  /** Diagnostic trouble/malfunction binary sensors on alarm_control_panel devices (`panelEntityId -> binary_sensor[]`). */
+  alarmPanelTroubles?: Record<string, string[]>;
+  /** Alarm system hub devices (e.g. Alarm.com Security System) assigned to the area. */
+  alarmSystems?: AlarmSystemItem[];
+  /** Alarm keypad devices assigned to the area. */
+  alarmKeypads?: AlarmKeypadItem[];
   vacuums: string[];
   buttons: string[];
   scenes: string[];
@@ -183,6 +214,7 @@ export function emptySections(): AreaSections {
     automations: [],
     sensors: [],
     locks: [],
+    alarms: [],
     vacuums: [],
     buttons: [],
     scenes: [],
@@ -339,6 +371,11 @@ export function classifyArea(
       continue;
     }
 
+    if (domain === "alarm_control_panel") {
+      if (!suppressed) sections.alarms.push(id);
+      continue;
+    }
+
     if (domain === "vacuum") {
       if (!suppressed) sections.vacuums.push(id);
       continue;
@@ -456,6 +493,7 @@ export function classifyArea(
   appendNamedAutomations(hass, areaId, allEntries, states, sections);
   appendSatelliteMediaPlayers(sections, allEntries, devices, states);
   dropPlayersShownOnKioskCard(sections, allEntries, states);
+  collectAlarmCompanions(sections, entries, devices, states, satelliteDevices, sensorDevices);
   collectSingleDeviceSensorTargets(sections, entries);
   const adaptiveLighting = collectAdaptiveLightingGroups(entries, allEntries, devices, states);
   if (adaptiveLighting.length > 0) sections.adaptiveLighting = adaptiveLighting;
@@ -471,6 +509,7 @@ export function classifyArea(
   sections.automations = sortIds(sections.automations, states);
   sections.sensors = sortIds(sections.sensors, states);
   sections.locks = sortIds(sections.locks, states);
+  sections.alarms = sortIds(sections.alarms, states);
   sections.vacuums = sortIds(sections.vacuums, states);
   sections.buttons = sortIds(sections.buttons, states);
   sections.scenes = sortIds(sections.scenes, states);
@@ -530,6 +569,27 @@ export function membershipKey(areaId: string, name: string, icon: string, sectio
     .sort()
     .map((sensorId) => `${sensorId}=${sections.sensorChipTargets![sensorId] ?? ""}`)
     .join(";");
+  const alarmPanelTroubles = Object.keys(sections.alarmPanelTroubles ?? {})
+    .sort()
+    .map((panelId) => `${panelId}=${(sections.alarmPanelTroubles![panelId] ?? []).join(",")}`)
+    .join(";");
+  const alarmSystems = (sections.alarmSystems ?? [])
+    .map((sys) =>
+      [
+        sys.deviceId,
+        sys.name,
+        sys.recentActivityEntityId ?? "",
+        sys.lowBatteryCountEntityId ?? "",
+        sys.criticalBatteryCountEntityId ?? "",
+        sys.autoOffTimersEntityId ?? "",
+        sys.troubleEntityIds.join(","),
+        sys.actionButtonEntityIds.join(","),
+      ].join("="),
+    )
+    .join(";");
+  const alarmKeypads = (sections.alarmKeypads ?? [])
+    .map((kp) => `${kp.deviceId}=${kp.name}=${kp.troubleEntityId ?? ""}=${kp.batteryEntityId ?? ""}`)
+    .join(";");
   return [
     areaId,
     name,
@@ -552,6 +612,10 @@ export function membershipKey(areaId: string, name: string, icon: string, sectio
     chipTargets,
     deviceSensors,
     sections.locks.join(","),
+    sections.alarms.join(","),
+    alarmPanelTroubles,
+    alarmSystems,
+    alarmKeypads,
     sections.vacuums.join(","),
     sections.buttons.join(","),
     sections.scenes.join(","),
@@ -671,6 +735,7 @@ function collectSingleDeviceSensorTargets(
     ...sections.occupancy.map((item) => item.entityId),
     ...sections.openings,
     ...sections.locks,
+    ...sections.alarms,
     ...sections.vacuums,
   ];
   for (const id of mainIds) {
@@ -1191,4 +1256,339 @@ function collectCameraDetections(entries: readonly RegistryEntry[]): {
   }
 
   return { cameraDetections, absorbedOccupancy, absorbedSensors };
+}
+
+const ALARM_PRIMARY_DOMAINS = new Set([
+  "alarm_control_panel",
+  "camera",
+  "climate",
+  "humidifier",
+  "water_heater",
+  "light",
+  "media_player",
+  "lock",
+  "vacuum",
+  "cover",
+]);
+
+function isDebugButton(entry: RegistryEntry, state: EntityState | undefined): boolean {
+  if (!entry.entity_id.startsWith("button.")) return false;
+  if (entry.entity_id.endsWith("_debug")) return true;
+  if (state?.attributes?.icon === "mdi:bug") return true;
+  if (typeof entry.original_name === "string" && /\bdebug\b/i.test(entry.original_name)) return true;
+  return false;
+}
+
+function isAlarmProblemBinary(entry: RegistryEntry, state: EntityState | undefined): boolean {
+  if (!entry.entity_id.startsWith("binary_sensor.")) return false;
+  if (deviceClass(entry, state) === "problem") return true;
+  return /(?:_trouble|_malfunction|_failure|_alert|_not_responding|_not_reachable|_alarm_in_memory|_low_battery|_battery_charging|_smoke_sensor_reset)(?:_\d+)?$/.test(
+    entry.entity_id,
+  );
+}
+
+function isRecentActivitySensor(entry: RegistryEntry, state: EntityState | undefined): boolean {
+  if (!entry.entity_id.startsWith("sensor.")) return false;
+  if (Array.isArray(state?.attributes?.recent_events)) return true;
+  return entry.entity_id.endsWith("_recent_activity");
+}
+
+function isAlarmBatterySensor(entry: RegistryEntry, state: EntityState | undefined): boolean {
+  if (!entry.entity_id.startsWith("sensor.")) return false;
+  if (deviceClass(entry, state) === "battery") return true;
+  return entry.entity_id.endsWith("_battery_status");
+}
+
+function deviceHasNonAlarmPrimaryEntity(
+  deviceEntries: readonly RegistryEntry[],
+  states: Record<string, EntityState>,
+  satelliteDevices: Set<string>,
+): boolean {
+  for (const entry of deviceEntries) {
+    if (isDiagnosticOrConfig(entry)) continue;
+    const domain = entry.entity_id.split(".")[0] ?? "";
+    if (ALARM_PRIMARY_DOMAINS.has(domain)) return true;
+    if (domain === "binary_sensor") {
+      const dc = deviceClass(entry, states[entry.entity_id]);
+      if (dc && OPENING_CLASSES.has(dc)) return true;
+      if (isOccupancyBinary(entry, states[entry.entity_id], satelliteDevices)) return true;
+    }
+  }
+  return false;
+}
+
+function isAlarmSystemDevice(
+  deviceId: string,
+  deviceEntries: readonly RegistryEntry[],
+  device: DeviceEntry | undefined,
+  panelParentDeviceIds: ReadonlySet<string>,
+  states: Record<string, EntityState>,
+  satelliteDevices: Set<string>,
+): boolean {
+  if (deviceHasNonAlarmPrimaryEntity(deviceEntries, states, satelliteDevices)) return false;
+  if (typeof device?.model === "string" && /security[\s_-]*system/i.test(device.model)) return true;
+
+  let hasDistinctiveEntity = false;
+  let hasSystemEntity = false;
+  for (const entry of deviceEntries) {
+    const id = entry.entity_id;
+    const state = states[id];
+    if (id.startsWith("button.") && !isDebugButton(entry, state)) {
+      hasSystemEntity = true;
+      if (/_(?:stop_alarms|clear_alarms_in_memory)(?:_\d+)?$/.test(id)) hasDistinctiveEntity = true;
+    } else if (isRecentActivitySensor(entry, state)) {
+      hasSystemEntity = true;
+      if (entry.platform === "alarmdotcom" || Array.isArray(state?.attributes?.recent_events)) {
+        hasDistinctiveEntity = true;
+      }
+    } else if (
+      id.startsWith("sensor.") &&
+      /_(?:low_battery_count|critical_battery_count|active_auto_off_timers)(?:_\d+)?$/.test(id)
+    ) {
+      hasSystemEntity = true;
+      hasDistinctiveEntity = true;
+    } else if (isAlarmProblemBinary(entry, state)) {
+      hasSystemEntity = true;
+      if (/_(?:alarm_in_memory|panel_not_responding|panel_low_battery)(?:_\d+)?$/.test(id)) {
+        hasDistinctiveEntity = true;
+      }
+    }
+  }
+  if (hasDistinctiveEntity) return true;
+  if (panelParentDeviceIds.has(deviceId) && hasSystemEntity) return true;
+  return false;
+}
+
+function isAlarmKeypadDevice(
+  deviceEntries: readonly RegistryEntry[],
+  device: DeviceEntry | undefined,
+  states: Record<string, EntityState>,
+  satelliteDevices: Set<string>,
+): boolean {
+  if (deviceHasNonAlarmPrimaryEntity(deviceEntries, states, satelliteDevices)) return false;
+  const keypadPattern = /(?:^|[\s_-])keypad(?:$|[\s_-])/i;
+  if (typeof device?.name_by_user === "string" && keypadPattern.test(device.name_by_user)) return true;
+  if (typeof device?.name === "string" && keypadPattern.test(device.name)) return true;
+  for (const entry of deviceEntries) {
+    if (keypadPattern.test(entry.entity_id)) return true;
+    if (typeof entry.original_name === "string" && keypadPattern.test(entry.original_name)) return true;
+    const fn = friendlyName(states[entry.entity_id]);
+    if (fn && keypadPattern.test(fn)) return true;
+  }
+  return false;
+}
+
+function extractKeypadName(
+  device: DeviceEntry | undefined,
+  deviceEntries: readonly RegistryEntry[],
+  states: Record<string, EntityState>,
+): string {
+  if (typeof device?.name_by_user === "string" && device.name_by_user.trim()) {
+    return device.name_by_user.trim();
+  }
+  const candidates: string[] = [];
+  for (const entry of deviceEntries) {
+    if (typeof entry.original_name === "string" && entry.original_name.trim()) {
+      candidates.push(entry.original_name.trim());
+    }
+    const fn = friendlyName(states[entry.entity_id]);
+    if (fn && fn.trim()) candidates.push(fn.trim());
+  }
+  for (const text of candidates) {
+    const match = /\b(keypad(?:\s+[a-z0-9_-]+)*?)(?:\s+(?:battery(?:\s+status)?|debug|trouble|malfunction))*\s*$/i.exec(
+      text,
+    );
+    if (match?.[1]) {
+      const cleaned = match[1]
+        .replace(/\s+(?:battery(?:\s+status)?|debug|trouble|malfunction)$/i, "")
+        .trim();
+      if (cleaned) return cleaned;
+    }
+  }
+  const fallback = (device?.name || "").trim();
+  return fallback || "Keypad";
+}
+
+function alarmActionButtonRank(entityId: string): number {
+  if (entityId.includes("stop_alarms")) return 0;
+  if (entityId.includes("clear_alarms_in_memory")) return 1;
+  return 2;
+}
+
+function collectAlarmCompanions(
+  sections: AreaSections,
+  entries: readonly RegistryEntry[],
+  devices: Record<string, DeviceEntry>,
+  states: Record<string, EntityState>,
+  satelliteDevices: Set<string>,
+  sensorDevices: Record<string, SensorDeviceRef>,
+): void {
+  const byDevice = new Map<string, RegistryEntry[]>();
+  const entryById = new Map<string, RegistryEntry>();
+  for (const entry of entries) {
+    entryById.set(entry.entity_id, entry);
+    if (!entry.device_id) continue;
+    const list = byDevice.get(entry.device_id);
+    if (list) list.push(entry);
+    else byDevice.set(entry.device_id, [entry]);
+  }
+
+  const alarmPanelDeviceIds = new Set<string>();
+  const panelParentDeviceIds = new Set<string>();
+  const panelTroubles: Record<string, string[]> = {};
+  const absorbedIds = new Set<string>();
+
+  for (const panelId of sections.alarms) {
+    const deviceId = entryById.get(panelId)?.device_id;
+    if (!deviceId) continue;
+    alarmPanelDeviceIds.add(deviceId);
+    const parentId = devices[deviceId]?.via_device_id;
+    if (parentId) panelParentDeviceIds.add(parentId);
+    const devEntries = byDevice.get(deviceId) ?? [];
+    const troubles: string[] = [];
+    for (const entry of devEntries) {
+      if (entry.entity_id === panelId) continue;
+      if (isAlarmProblemBinary(entry, states[entry.entity_id])) {
+        troubles.push(entry.entity_id);
+        absorbedIds.add(entry.entity_id);
+      }
+    }
+    if (troubles.length > 0) panelTroubles[panelId] = sortIds(troubles, states);
+  }
+  if (Object.keys(panelTroubles).length > 0) sections.alarmPanelTroubles = panelTroubles;
+
+  const alarmSystemDeviceIds = new Set<string>();
+  const alarmSystems: AlarmSystemItem[] = [];
+  for (const [deviceId, devEntries] of byDevice) {
+    if (satelliteDevices.has(deviceId) || alarmPanelDeviceIds.has(deviceId)) continue;
+    const device = devices[deviceId];
+    if (!isAlarmSystemDevice(deviceId, devEntries, device, panelParentDeviceIds, states, satelliteDevices)) {
+      continue;
+    }
+    alarmSystemDeviceIds.add(deviceId);
+    let recentActivityEntityId: string | undefined;
+    let lowBatteryCountEntityId: string | undefined;
+    let criticalBatteryCountEntityId: string | undefined;
+    let autoOffTimersEntityId: string | undefined;
+    const troubleEntityIds: string[] = [];
+    const actionButtonEntityIds: string[] = [];
+
+    for (const entry of devEntries) {
+      const id = entry.entity_id;
+      const state = states[id];
+      if (isDebugButton(entry, state)) {
+        absorbedIds.add(id);
+        continue;
+      }
+      if (id.startsWith("button.")) {
+        actionButtonEntityIds.push(id);
+        absorbedIds.add(id);
+        continue;
+      }
+      if (isRecentActivitySensor(entry, state)) {
+        if (!recentActivityEntityId) recentActivityEntityId = id;
+        absorbedIds.add(id);
+        continue;
+      }
+      if (id.startsWith("sensor.")) {
+        if (/_low_battery_count(?:_\d+)?$/.test(id)) {
+          if (!lowBatteryCountEntityId) lowBatteryCountEntityId = id;
+          absorbedIds.add(id);
+          continue;
+        }
+        if (/_critical_battery_count(?:_\d+)?$/.test(id)) {
+          if (!criticalBatteryCountEntityId) criticalBatteryCountEntityId = id;
+          absorbedIds.add(id);
+          continue;
+        }
+        if (/_active_auto_off_timers(?:_\d+)?$/.test(id)) {
+          if (!autoOffTimersEntityId) autoOffTimersEntityId = id;
+          absorbedIds.add(id);
+          continue;
+        }
+      }
+      if (isAlarmProblemBinary(entry, state)) {
+        troubleEntityIds.push(id);
+        absorbedIds.add(id);
+      }
+    }
+
+    if (
+      recentActivityEntityId ||
+      lowBatteryCountEntityId ||
+      criticalBatteryCountEntityId ||
+      autoOffTimersEntityId ||
+      troubleEntityIds.length > 0 ||
+      actionButtonEntityIds.length > 0
+    ) {
+      const name = (device?.name_by_user || device?.name || "Security System").trim();
+      alarmSystems.push({
+        deviceId,
+        name,
+        ...(recentActivityEntityId ? { recentActivityEntityId } : {}),
+        ...(lowBatteryCountEntityId ? { lowBatteryCountEntityId } : {}),
+        ...(criticalBatteryCountEntityId ? { criticalBatteryCountEntityId } : {}),
+        ...(autoOffTimersEntityId ? { autoOffTimersEntityId } : {}),
+        troubleEntityIds: sortIds(troubleEntityIds, states),
+        actionButtonEntityIds: [...actionButtonEntityIds].sort(
+          (a, b) => alarmActionButtonRank(a) - alarmActionButtonRank(b) || compareIds(a, b, states),
+        ),
+      });
+    }
+  }
+  if (alarmSystems.length > 0) {
+    alarmSystems.sort((a, b) => a.name.localeCompare(b.name) || a.deviceId.localeCompare(b.deviceId));
+    sections.alarmSystems = alarmSystems;
+  }
+
+  const alarmKeypads: AlarmKeypadItem[] = [];
+  for (const [deviceId, devEntries] of byDevice) {
+    if (
+      satelliteDevices.has(deviceId) ||
+      alarmPanelDeviceIds.has(deviceId) ||
+      alarmSystemDeviceIds.has(deviceId)
+    ) {
+      continue;
+    }
+    const device = devices[deviceId];
+    if (!isAlarmKeypadDevice(devEntries, device, states, satelliteDevices)) continue;
+
+    let troubleEntityId: string | undefined;
+    let batteryEntityId: string | undefined;
+    for (const entry of devEntries) {
+      const id = entry.entity_id;
+      const state = states[id];
+      if (isDebugButton(entry, state)) {
+        absorbedIds.add(id);
+        continue;
+      }
+      if (isAlarmProblemBinary(entry, state)) {
+        if (!troubleEntityId || id.endsWith("_trouble")) troubleEntityId = id;
+        absorbedIds.add(id);
+        continue;
+      }
+      if (isAlarmBatterySensor(entry, state)) {
+        if (!batteryEntityId) batteryEntityId = id;
+        absorbedIds.add(id);
+      }
+    }
+    if (troubleEntityId || batteryEntityId) {
+      alarmKeypads.push({
+        deviceId,
+        name: extractKeypadName(device, devEntries, states),
+        ...(troubleEntityId ? { troubleEntityId } : {}),
+        ...(batteryEntityId ? { batteryEntityId } : {}),
+      });
+    }
+  }
+  if (alarmKeypads.length > 0) {
+    alarmKeypads.sort((a, b) => a.name.localeCompare(b.name) || a.deviceId.localeCompare(b.deviceId));
+    sections.alarmKeypads = alarmKeypads;
+  }
+
+  if (absorbedIds.size > 0) {
+    sections.sensors = sections.sensors.filter((id) => !absorbedIds.has(id));
+    sections.buttons = sections.buttons.filter((id) => !absorbedIds.has(id));
+    for (const id of absorbedIds) delete sensorDevices[id];
+  }
 }
