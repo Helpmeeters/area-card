@@ -1,4 +1,5 @@
 import { automationStateText, helperStateText } from "./automation-subtitle";
+import { alignDotWrappedStyles, buttonWrapStyles } from "./button-layout";
 import { climateSubtitle } from "./climate-subtitle";
 import { lightTintBackgroundStyles, type RgbColor } from "./light-tint";
 import { pictureBackgroundStyles } from "./picture";
@@ -53,13 +54,22 @@ const UNAVAILABLE_BUTTON_STYLES = [
  * Bubble's `.hidden { display: none !important }` still hides an empty state line.
  */
 const STATE_LINE_STYLES = [
+  ".bubble-name-container > .bubble-name {",
+  "  display: block !important;",
+  "  align-self: flex-start;",
+  "  min-width: 0;",
+  "  max-width: 100%;",
+  "  overflow: hidden;",
+  "  text-overflow: ellipsis;",
+  "  white-space: nowrap !important;",
+  "}",
   ".bubble-name-container > .bubble-state {",
   "  display: block;",
   "  min-width: 0;",
   "  max-width: 100%;",
   "  overflow: hidden;",
   "  text-overflow: ellipsis;",
-  "  white-space: nowrap;",
+  "  white-space: nowrap !important;",
   "}",
   ".bubble-name-container > .bubble-state > ha-icon.area-card-subtitle-icon {",
   "  display: inline-block;",
@@ -141,8 +151,9 @@ export function buildButtonConfig(input: ButtonConfigInput): Record<string, unkn
   const counts = countSubtitle(rollups);
   const subtitle = [climate, counts].filter((part) => part !== "").join(" · ");
   if (subtitle) config.state_content = `{{ ${JSON.stringify(subtitle)} }}`;
-  // The marquee rewrite replaces .bubble-state and would drop the icons.
-  if (counts) config.scrolling_effect = false;
+  // Area Card uses ellipsis on the name/subtitle and wraps the dot bank on narrow widths.
+  // Keeping Bubble's marquee off also prevents it from stripping subtitle icons or sticking on wide cards.
+  config.scrolling_effect = false;
   return config;
 }
 
@@ -165,7 +176,7 @@ function buttonStyles(
   unavailable: boolean | undefined,
   alignDots: boolean | undefined,
 ): string {
-  const parts = [rollupDotStyles(rollups), STATE_LINE_STYLES];
+  const parts = [buttonWrapStyles(), rollupDotStyles(rollups), STATE_LINE_STYLES];
   if (alignDots) parts.push(alignDotStyles());
   if (picture) parts.push(pictureBackgroundStyles(picture, "button"));
   else if (lightTint) parts.push(lightTintBackgroundStyles(lightTint, "button"));
@@ -201,16 +212,17 @@ function presencePillStyles(overPicture: boolean): string {
     "  max-width: 100%;",
     "}",
     ".area-card-name-row > .bubble-name {",
-    "  display: block;",
+    "  display: block !important;",
     "  min-width: 0;",
     "  overflow: hidden;",
     "  text-overflow: ellipsis;",
-    "  white-space: nowrap;",
+    "  white-space: nowrap !important;",
     "}",
     ".area-card-presence-pill {",
     "  display: inline-flex;",
     "  align-items: center;",
     "  flex-shrink: 0;",
+    "  white-space: nowrap;",
     "  margin-left: 6px;",
     "  padding: 1px 6px;",
     "  border-radius: 999px;",
@@ -252,6 +264,7 @@ function presencePillStyles(overPicture: boolean): string {
     "  align-items: center;",
     "  gap: 3px;",
     "  flex-shrink: 0;",
+    "  white-space: nowrap;",
     "  margin-left: 6px;",
     "  padding: 1px 6px;",
     "  border-radius: 999px;",
@@ -286,5 +299,6 @@ function alignDotStyles(): string {
     ".bubble-sub-button-container {",
     `  margin-inline-end: ${FLOOR_CHEVRON_PX}px !important;`,
     "}",
+    alignDotWrappedStyles(),
   ].join("\n");
 }

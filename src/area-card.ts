@@ -7,6 +7,7 @@ import type { BatteryMode } from "./battery";
 import { loadDisabledAutomations } from "./automations";
 import { bermudaBadgeSummary } from "./bermuda";
 import { buildButtonConfig, type ButtonConfigInput } from "./button-config";
+import { syncButtonDotLayout } from "./button-layout";
 import { averageLightColor, lightTintBackgroundStyles, type RgbColor } from "./light-tint";
 import { stripRoomName } from "./names";
 import {
@@ -356,6 +357,9 @@ class AreaCard extends HTMLElement {
   private tooltipObserver?: MutationObserver;
   private tooltipFrame = 0;
   private tooltipTries = 0;
+  private buttonLayoutObserver?: ResizeObserver;
+  private buttonLayoutContainer?: HTMLElement;
+  private lastButtonWidth = 0;
   private editHost?: HTMLElement;
   private editObserver?: MutationObserver;
   private editFrame = 0;
@@ -755,6 +759,10 @@ class AreaCard extends HTMLElement {
     this.tooltipFrame = 0;
     this.tooltipHost = undefined;
     this.tooltipTries = 0;
+    this.buttonLayoutObserver?.disconnect();
+    this.buttonLayoutObserver = undefined;
+    this.buttonLayoutContainer = undefined;
+    this.lastButtonWidth = 0;
   }
 
   private watchDotTooltips(): void {
@@ -781,6 +789,11 @@ class AreaCard extends HTMLElement {
         attributes: true,
         attributeFilter: ["class"],
       });
+      void document.fonts?.ready?.then(() => {
+        if (this.buttonEl !== host || !this.isConnected) return;
+        const currentRoot = host.shadowRoot;
+        if (currentRoot) this.syncButtonLayout(currentRoot);
+      });
     };
     attach();
   }
@@ -791,6 +804,29 @@ class AreaCard extends HTMLElement {
     this.syncPresencePill(root);
     syncAreaDotTooltips(root, this.dotTooltipSource);
     syncAutomationSubtitle(root);
+    this.syncButtonLayout(root);
+  }
+
+  private syncButtonLayout(root: ShadowRoot): void {
+    const container = root.querySelector(".bubble-container");
+    if (!(container instanceof HTMLElement)) return;
+    if (this.buttonLayoutContainer !== container) {
+      this.buttonLayoutObserver?.disconnect();
+      this.buttonLayoutContainer = container;
+      this.lastButtonWidth = 0;
+      if (typeof ResizeObserver !== "undefined") {
+        this.buttonLayoutObserver = new ResizeObserver(() => {
+          const currentRoot = this.buttonEl?.shadowRoot;
+          if (!currentRoot || !container.isConnected) return;
+          const width = container.clientWidth;
+          if (width <= 0 || Math.abs(width - this.lastButtonWidth) < 0.5) return;
+          this.syncButtonLayout(currentRoot);
+        });
+        this.buttonLayoutObserver.observe(container);
+      }
+    }
+    const width = syncButtonDotLayout(root, Boolean(this.buttonInput?.alignDots));
+    if (width > 0) this.lastButtonWidth = width;
   }
 
   private syncPresencePill(root: ShadowRoot): void {

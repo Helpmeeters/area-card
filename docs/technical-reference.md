@@ -84,6 +84,11 @@ Active criteria per dotted section:
 - **Locks** (`locks`): filled when any lock is not `locked`, `unavailable`, or `unknown`.
 - **Vacuums** (`vacuums`): filled when a vacuum is `cleaning`, `returning`, or `on`.
 
+Responsive layout on narrow cards:
+
+- When the room name plus its presence and Bermuda pills will not fit beside the icon bank on one line, the collapsed button expands to a second row and moves the dot bank underneath the title row (aligned to the same right column as single-row cards on a Floor Card, or falling back to the right edge if keeping the floor-chevron offset would overflow the card width).
+- When every dot slot on a room is invisible (no visible dots to display), the dot bank collapses instead of reserving empty space or adding a blank second row.
+
 ### Dot Tooltips
 
 - Hovering or focusing a collapsed area-card dot shows a tooltip with that section's heading and every row from the popup, in the same order.
