@@ -179,6 +179,75 @@ describe("areasOnFloorByPresence", () => {
       ["den", "hall", "kitchen", "office", "pantry"],
     );
   });
+
+  it("uses lights as a secondary presence indicator for rooms without occupancy sensors", () => {
+    const lightHass: ClassifierHass = {
+      floors: { main: { floor_id: "main", name: "Main" } },
+      areas: {
+        office: { area_id: "office", name: "Office", floor_id: "main" },
+        dining: { area_id: "dining", name: "Dining", floor_id: "main" },
+        den: { area_id: "den", name: "Den", floor_id: "main" },
+        pantry: { area_id: "pantry", name: "Pantry", floor_id: "main" },
+        closet: { area_id: "closet", name: "Closet", floor_id: "main" },
+        storage: { area_id: "storage", name: "Storage", floor_id: "main" },
+      },
+      entities: {
+        "binary_sensor.office_occ": { entity_id: "binary_sensor.office_occ", area_id: "office" },
+        "binary_sensor.den_occ": { entity_id: "binary_sensor.den_occ", area_id: "den" },
+        "light.den_lamp": { entity_id: "light.den_lamp", area_id: "den" },
+        "light.dining_main": { entity_id: "light.dining_main", area_id: "dining" },
+        "light.pantry_main": { entity_id: "light.pantry_main", area_id: "pantry" },
+        "light.closet_main": { entity_id: "light.closet_main", area_id: "closet" },
+      },
+      states: {
+        "binary_sensor.office_occ": {
+          entity_id: "binary_sensor.office_occ",
+          state: "on",
+          last_updated: "2026-11-18T11:00:00Z",
+          attributes: { device_class: "occupancy" },
+        },
+        "binary_sensor.den_occ": {
+          entity_id: "binary_sensor.den_occ",
+          state: "off",
+          last_updated: "2026-11-18T11:15:00Z",
+          attributes: { device_class: "occupancy" },
+        },
+        // Den has an occupancy sensor, so its on light does not override occupancy
+        "light.den_lamp": {
+          entity_id: "light.den_lamp",
+          state: "on",
+          last_updated: "2026-11-18T11:59:00Z",
+          attributes: {},
+        },
+        // Dining has no occupancy sensor and light is currently on (more recent than Office)
+        "light.dining_main": {
+          entity_id: "light.dining_main",
+          state: "on",
+          last_updated: "2026-11-18T11:30:00Z",
+          attributes: {},
+        },
+        // Pantry has no occupancy sensor and light turned off more recently than Den's occupancy
+        "light.pantry_main": {
+          entity_id: "light.pantry_main",
+          state: "off",
+          last_updated: "2026-11-18T11:20:00Z",
+          attributes: {},
+        },
+        // Closet has no occupancy sensor and light turned off earlier than Den's occupancy
+        "light.closet_main": {
+          entity_id: "light.closet_main",
+          state: "off",
+          last_updated: "2026-11-18T10:00:00Z",
+          attributes: {},
+        },
+      },
+    };
+
+    assert.deepEqual(
+      areasOnFloorByPresence(lightHass, "main").map((a) => a.areaId),
+      ["dining", "office", "pantry", "den", "closet", "storage"],
+    );
+  });
 });
 
 describe("floorsSortedByPresence", () => {
@@ -245,6 +314,52 @@ describe("floorsSortedByPresence", () => {
       "upstairs",
       "basement",
       "attic",
+    ]);
+  });
+
+  it("uses lights as a secondary indicator for floors whose rooms have no occupancy sensors", () => {
+    const lightHass: ClassifierHass = {
+      floors: {
+        basement: { floor_id: "basement", name: "Basement" },
+        attic: { floor_id: "attic", name: "Attic" },
+        garage_floor: { floor_id: "garage_floor", name: "Garage" },
+      },
+      areas: {
+        rec: { area_id: "rec", name: "Rec", floor_id: "basement" },
+        loft: { area_id: "loft", name: "Loft", floor_id: "attic" },
+        bay: { area_id: "bay", name: "Bay", floor_id: "garage_floor" },
+      },
+      entities: {
+        "binary_sensor.rec_occ": { entity_id: "binary_sensor.rec_occ", area_id: "rec" },
+        "light.loft_main": { entity_id: "light.loft_main", area_id: "loft" },
+        "light.bay_main": { entity_id: "light.bay_main", area_id: "bay" },
+      },
+      states: {
+        "binary_sensor.rec_occ": {
+          entity_id: "binary_sensor.rec_occ",
+          state: "off",
+          last_updated: "2026-11-18T11:00:00Z",
+          attributes: { device_class: "occupancy" },
+        },
+        "light.loft_main": {
+          entity_id: "light.loft_main",
+          state: "on",
+          last_updated: "2026-11-18T10:30:00Z",
+          attributes: {},
+        },
+        "light.bay_main": {
+          entity_id: "light.bay_main",
+          state: "off",
+          last_updated: "2026-11-18T11:30:00Z",
+          attributes: {},
+        },
+      },
+    };
+
+    assert.deepEqual(floorsSortedByPresence(lightHass, true), [
+      "attic",
+      "garage_floor",
+      "basement",
     ]);
   });
 });

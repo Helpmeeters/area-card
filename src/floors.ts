@@ -1,4 +1,4 @@
-import { areaPresenceInfo, comparePresence } from "./presence";
+import { areaSortPresenceInfo, comparePresence, floorSortPresenceInfo } from "./presence";
 import { classifyArea, type AreaEntry, type ClassifierHass } from "./sections";
 
 /** Registry order, which is hass.floors key order. Do not sort. */
@@ -41,7 +41,7 @@ export function areasOnFloor(
   return refs
     .map((ref) => ({
       ref,
-      presence: areaPresenceInfo(classifyArea(hass, ref.areaId).occupancy, states),
+      presence: areaSortPresenceInfo(classifyArea(hass, ref.areaId), states),
     }))
     .sort(
       (a, b) =>
@@ -66,13 +66,13 @@ export function floorsSortedByPresence(
   const states = hass.states ?? {};
   return ids
     .map((floorId, index) => {
-      const occupancy = areasOnFloor(hass, floorId).flatMap(
-        (area) => classifyArea(hass, area.areaId).occupancy,
+      const sectionsList = areasOnFloor(hass, floorId).map((area) =>
+        classifyArea(hass, area.areaId),
       );
       return {
         floorId,
         index,
-        presence: areaPresenceInfo(occupancy, states),
+        presence: floorSortPresenceInfo(sectionsList, states),
       };
     })
     .sort((a, b) => comparePresence(a.presence, b.presence) || a.index - b.index)

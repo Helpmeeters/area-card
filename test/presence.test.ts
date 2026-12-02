@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { areaPresenceInfo, comparePresence, floorPresenceInfo, formatPresenceBadge } from "../src/presence";
+import {
+  areaPresenceInfo,
+  areaSortPresenceInfo,
+  comparePresence,
+  floorPresenceInfo,
+  floorSortPresenceInfo,
+  formatPresenceBadge,
+} from "../src/presence";
 import type { AreaSections, EntityState } from "../src/sections";
 
 const NOW = Date.parse("2026-11-18T12:00:00Z");
@@ -160,5 +167,103 @@ describe("floorPresenceInfo", () => {
       lastChangedMs: null,
     });
     assert.equal(formatPresenceBadge(info, NOW), null);
+  });
+});
+
+describe("areaSortPresenceInfo", () => {
+  it("uses occupancy sensors and ignores lights when occupancy sensors exist", () => {
+    const sections = {
+      occupancy: [{ entityId: "binary_sensor.office_occ" }],
+      lights: ["light.office_lamp"],
+    };
+    const info = areaSortPresenceInfo(sections, {
+      "binary_sensor.office_occ": sensor("off", "2026-11-18T11:00:00Z"),
+      "light.office_lamp": sensor("on", "2026-11-18T11:55:00Z"),
+    });
+    assert.deepEqual(info, {
+      hasSensors: true,
+      occupied: false,
+      lastChangedMs: Date.parse("2026-11-18T11:00:00Z"),
+    });
+  });
+
+  it("falls back to lights when the room has no occupancy sensors", () => {
+    const sections = {
+      occupancy: [],
+      lights: ["light.pantry_1", "light.pantry_2"],
+    };
+    const onInfo = areaSortPresenceInfo(sections, {
+      "light.pantry_1": sensor("off", "2026-11-18T11:40:00Z"),
+      "light.pantry_2": sensor("on", "2026-11-18T11:50:00Z"),
+    });
+    assert.deepEqual(onInfo, {
+      hasSensors: true,
+      occupied: true,
+      lastChangedMs: Date.parse("2026-11-18T11:50:00Z"),
+    });
+
+    const offInfo = areaSortPresenceInfo(sections, {
+      "light.pantry_1": sensor("off", "2026-11-18T11:40:00Z"),
+      "light.pantry_2": sensor("off", "2026-11-18T11:52:00Z"),
+    });
+    assert.deepEqual(offInfo, {
+      hasSensors: true,
+      occupied: false,
+      lastChangedMs: Date.parse("2026-11-18T11:52:00Z"),
+    });
+  });
+
+  it("prefers last_changed over last_updated for lights and ignores unavailable/unknown lights", () => {
+    const sections = {
+      occupancy: [],
+      lights: ["light.closet", "light.broken"],
+    };
+    const info = areaSortPresenceInfo(sections, {
+      "light.closet": {
+        state: "off",
+        attributes: {},
+        last_changed: "2026-11-18T11:10:00Z",
+        last_updated: "2026-11-18T11:59:00Z",
+      } as EntityState,
+      "light.broken": sensor("unavailable", "2026-11-18T12:00:00Z"),
+    });
+    assert.deepEqual(info, {
+      hasSensors: true,
+      occupied: false,
+      lastChangedMs: Date.parse("2026-11-18T11:10:00Z"),
+    });
+
+    const onlyUnknown = areaSortPresenceInfo(
+      { occupancy: [], lights: ["light.broken"] },
+      { "light.broken": sensor("unknown", "2026-11-18T12:00:00Z") },
+    );
+    assert.deepEqual(onlyUnknown, {
+      hasSensors: false,
+      occupied: false,
+      lastChangedMs: null,
+    });
+  });
+});
+
+describe("floorSortPresenceInfo", () => {
+  it("uses occupancy for rooms with sensors and lights for rooms without sensors", () => {
+    const sensorRoom = {
+      occupancy: [{ entityId: "binary_sensor.den_occ" }],
+      lights: ["light.den"],
+    };
+    const lightOnlyRoom = {
+      occupancy: [],
+      lights: ["light.pantry"],
+    };
+    const info = floorSortPresenceInfo([sensorRoom, lightOnlyRoom], {
+      "binary_sensor.den_occ": sensor("off", "2026-11-18T11:00:00Z"),
+      "light.den": sensor("on", "2026-11-18T11:59:00Z"),
+      "light.pantry": sensor("off", "2026-11-18T11:30:00Z"),
+    });
+    assert.deepEqual(info, {
+      hasSensors: true,
+      occupied: false,
+      lastChangedMs: Date.parse("2026-11-18T11:30:00Z"),
+    });
   });
 });

@@ -52,6 +52,63 @@ export function floorPresenceInfo(
   );
 }
 
+function lightPresenceInfo(
+  lightEntityIds: readonly string[],
+  states: Record<string, EntityState | undefined>,
+): AreaPresenceInfo {
+  if (lightEntityIds.length === 0) {
+    return { hasSensors: false, occupied: false, lastChangedMs: null };
+  }
+
+  let hasKnownLight = false;
+  let occupied = false;
+  let lastChangedMs: number | null = null;
+
+  for (const entityId of lightEntityIds) {
+    const entity = states[entityId];
+    if (!entity || (entity.state !== "on" && entity.state !== "off")) continue;
+    hasKnownLight = true;
+    if (entity.state === "on") occupied = true;
+    const ms = stateTimestampMs(entity);
+    if (ms !== null && (lastChangedMs === null || ms > lastChangedMs)) {
+      lastChangedMs = ms;
+    }
+  }
+
+  return { hasSensors: hasKnownLight, occupied, lastChangedMs };
+}
+
+export function areaSortPresenceInfo(
+  sections: Pick<AreaSections, "occupancy" | "lights">,
+  states: Record<string, EntityState | undefined>,
+): AreaPresenceInfo {
+  if (sections.occupancy.length > 0) {
+    return areaPresenceInfo(sections.occupancy, states);
+  }
+  return lightPresenceInfo(sections.lights, states);
+}
+
+export function floorSortPresenceInfo(
+  sectionsList: readonly Pick<AreaSections, "occupancy" | "lights">[],
+  states: Record<string, EntityState | undefined>,
+): AreaPresenceInfo {
+  let hasSensors = false;
+  let occupied = false;
+  let lastChangedMs: number | null = null;
+
+  for (const sections of sectionsList) {
+    const info = areaSortPresenceInfo(sections, states);
+    if (!info.hasSensors) continue;
+    hasSensors = true;
+    if (info.occupied) occupied = true;
+    if (info.lastChangedMs !== null && (lastChangedMs === null || info.lastChangedMs > lastChangedMs)) {
+      lastChangedMs = info.lastChangedMs;
+    }
+  }
+
+  return { hasSensors, occupied, lastChangedMs };
+}
+
 export function formatPresenceBadge(
   info: AreaPresenceInfo,
   nowMs: number = Date.now(),

@@ -24,7 +24,7 @@ Each card requires only the selection of an Area or Floor (or nothing at all for
 - **Edit Pencils** — Hover a manually created entity (automation, script, scene, group/template helper, and similar) to reveal a pencil that opens its HA editor page or entity Settings dialog.
 - **Pinning & Card Backgrounds** — Pin favorite entities under the area button (**Always** or **While on** with a 2-minute grace window), or pin secondary device sensors onto their singular primary entity's subtitle (**Pin to `<name>` chip**). Collapsed cards default to a live light-color averaging background (`Light tint`), with a separate **Card Background** selector in popup edit mode (`Light tint`, `Area picture`, `Media: <name>`, or `Camera: <name>`), which also sets the expanded popup background.
 - **Battery Overlay** — Toggleable per-area battery percentage badges (**Off**, **Green**, **Yellow**, **Red**) synced per user across browsers.
-- **Floor & Floors Cards** — Collapsible **Floor Card** with a rolled-up presence pill and median temperature and humidity in the floor header, plus a header options menu (**Areas when collapsed** stepper and **Sort by presence** toggle, synced per user across browsers) and floor-wide dot alignment — plus **Floors Card** to render every floor in registry order.
+- **Floor & Floors Cards** — Collapsible **Floor Card** with a rolled-up presence pill and median temperature and humidity in the floor header, plus a header options menu (**Areas when collapsed** stepper and **Sort by presence** toggle, falling back to recent light activity for rooms without occupancy sensors, synced per user across browsers) and floor-wide dot alignment — plus **Floors Card** to render every floor in registry order.
 
 ## Views
 
