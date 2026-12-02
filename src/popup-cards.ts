@@ -11,6 +11,7 @@ import { popupChromeStyles } from "./popup-chrome";
 import { readViewportWidth, rowColumns, type HalfRowOptions, type LineMeasure } from "./row-width";
 import { rollupLabel, sectionColor, sectionIcon, sectionRollups, sectionTitle, type RollupId } from "./rollups";
 import type { AlarmKeypadItem, AlarmSystemItem, AreaSections, EntityState, SatelliteItem } from "./sections";
+import { buildThermostatCardConfig, type ThermostatCardChoice } from "./thermostat-card";
 import { areaHash, BUBBLE_CARD_TYPE, mushroomCardType } from "./tags";
 
 const FULL = { columns: 12 };
@@ -38,6 +39,8 @@ export interface PopupLayout {
   lightTint?: RgbColor | null;
   /** Optional popup hash override (defaults to `areaHash(areaId)`). */
   popupHash?: string;
+  /** Optional thermostat card override for `climate.*` rows. */
+  thermostatCard?: ThermostatCardChoice;
 }
 
 interface RowLayout {
@@ -46,6 +49,7 @@ interface RowLayout {
   formatEntityState?: PopupLayout["formatEntityState"];
   literalState: boolean;
   entityOrder?: AreaEntityOrder;
+  thermostatCard?: ThermostatCardChoice;
 }
 const LIGHT_ROW = "custom:area-card-light-row";
 const CAMERA_ROW = `custom:${CAMERA_ROW_TAG}`;
@@ -690,6 +694,14 @@ function climateCard(
 ): Record<string, unknown> {
   const domain = entity.split(".")[0];
   if (domain === "climate") {
+    const custom = buildThermostatCardConfig(
+      layout.thermostatCard,
+      entity,
+      entityTitle(entity, states, roomName),
+      states[entity],
+      FULL,
+    );
+    if (custom) return custom;
     return named(
       {
         type: mushroomCardType("climate-card"),
@@ -1431,6 +1443,7 @@ function resolveLayout(layout?: PopupLayout): RowLayout {
     formatEntityState: layout?.formatEntityState,
     literalState: layout?.literalState === true,
     entityOrder: layout?.entityOrder,
+    thermostatCard: layout?.thermostatCard,
   };
 }
 

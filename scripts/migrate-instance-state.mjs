@@ -26,6 +26,7 @@ export const AREA_KEY_PREFIXES = [
   "area-card-battery:",
   "area-card-order:",
   "area-card-group-ignore:",
+  "area-card-thermostat-card:",
 ];
 
 export const FLOOR_KEY_PREFIXES = [

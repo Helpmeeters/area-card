@@ -82,6 +82,7 @@ import {
   syncPinOrderSection,
   syncPopupEditGuards,
   syncSectionDragOrder,
+  syncThermostatCardSection,
 } from "./popup-edit";
 import { visiblePinnedIds, type PinStickyState } from "./pin-visibility";
 import {
@@ -131,6 +132,13 @@ import {
 } from "./instance-scope";
 import { areaHash, BUBBLE_ELEMENT } from "./tags";
 import {
+  cachedThermostatCardOptions,
+  ensureThermostatCardOptions,
+  thermostatCardEqual,
+  type ThermostatCardChoice,
+  type ThermostatCardOption,
+} from "./thermostat-card";
+import {
   backgroundModeKey,
   batteryModeKey,
   cachedAreaBackground,
@@ -138,6 +146,7 @@ import {
   cachedEntityOrder,
   cachedGroupIgnores,
   cachedPins,
+  cachedThermostatCard,
   claimLegacyAreaState,
   ensureUserData,
   entityOrderKey,
@@ -147,7 +156,9 @@ import {
   saveAreaGroupIgnores,
   saveAreaPins,
   saveBatteryMode,
+  saveThermostatCard,
   subscribeUserData,
+  thermostatCardKey,
 } from "./user-data";
 
 interface BubbleElement extends HTMLElement {
@@ -397,6 +408,9 @@ class AreaCard extends HTMLElement {
   private resolvedLightTint: RgbColor | null = null;
   private cameraOrder: readonly string[] = [];
   private mediaPlayerOrder: readonly string[] = [];
+  private hasThermostats = false;
+  private thermostatCardOptions: readonly ThermostatCardOption[] = cachedThermostatCardOptions();
+  private thermostatDiscovering = false;
   private buttonInput?: ButtonConfigInput;
   private cameraLoads = new Map<string, CameraPictureLoad>();
   /** Last still that loaded for a camera, held while a refreshed URL is loading. */
@@ -599,6 +613,11 @@ class AreaCard extends HTMLElement {
         this.schedule();
         return;
       }
+      if (key === thermostatCardKey(areaId, instanceId)) {
+        this.applyAreaEdit();
+        this.schedule();
+        return;
+      }
       if (key === groupIgnoreKey(areaId, instanceId)) {
         this.applyAreaEdit();
         return;
@@ -727,12 +746,14 @@ class AreaCard extends HTMLElement {
       chipPins: this.effectivePins(seeded.areaId, instanceId).chip,
       keepChipSensorsInList: this.pinEditing,
       popupHash,
+      thermostatCard: cachedThermostatCard(seeded.areaId, instanceId),
     });
     const areaId = view.content.areaId;
     const { name, icon, sections } = view.content;
     this.roomName = name;
     const visibleSections = view.sections;
     this.visibleSections = visibleSections;
+    this.hasThermostats = visibleSections.climate.some((id) => id.startsWith("climate."));
     if (!demo) this.mediaPlayerOrder = areaMediaPlayers(visibleSections);
     const states = view.content.states;
     const signature = `${membershipKey(areaId, name, icon, sections)}|${popupHash}`;
@@ -1143,6 +1164,17 @@ class AreaCard extends HTMLElement {
           roomName: this.roomName,
           onSelect: (choice) => this.backgroundSelected(areaId, choice),
         });
+        if (this.pinEditing && this.hasThermostats) {
+          this.thermostatCardOptions = cachedThermostatCardOptions();
+          this.refreshThermostatCardOptions();
+        }
+        syncThermostatCardSection(root, {
+          editing: this.pinEditing,
+          hasThermostats: this.hasThermostats,
+          current: cachedThermostatCard(areaId, instanceId),
+          cards: this.thermostatCardOptions,
+          onSelect: (choice) => this.thermostatCardSelected(areaId, choice),
+        });
         syncPinOrderSection(root, {
           editing: this.pinEditing,
           pins: this.effectivePins(areaId, instanceId),
@@ -1354,6 +1386,39 @@ class AreaCard extends HTMLElement {
       },
       () => {
         // A rejected save leaves the cache and the on-screen background unchanged.
+      },
+    );
+  }
+
+  private refreshThermostatCardOptions(): void {
+    if (this.thermostatDiscovering) return;
+    this.thermostatDiscovering = true;
+    const prevKey = JSON.stringify(this.thermostatCardOptions);
+    void ensureThermostatCardOptions()
+      .then((options) => {
+        this.thermostatCardOptions = options;
+        if (this.isConnected && this.pinEditing && JSON.stringify(options) !== prevKey) {
+          this.applyAreaEdit();
+        }
+      })
+      .finally(() => {
+        this.thermostatDiscovering = false;
+      });
+  }
+
+  private thermostatCardSelected(areaId: string, choice: ThermostatCardChoice): void {
+    const hass = this._hass;
+    if (!hass || this.boundAreaId() !== areaId) return;
+    const instanceId = this.resolvedInstanceId();
+    if (thermostatCardEqual(cachedThermostatCard(areaId, instanceId), choice)) return;
+    void saveThermostatCard(hass, areaId, choice, instanceId).then(
+      () => {
+        if (this._hass !== hass || this.boundAreaId() !== areaId || this.resolvedInstanceId() !== instanceId) return;
+        this.applyAreaEdit();
+        this.schedule();
+      },
+      () => {
+        // A rejected save leaves the cache and the on-screen thermostat card unchanged.
       },
     );
   }

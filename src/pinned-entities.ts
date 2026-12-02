@@ -287,6 +287,20 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+function extractCardEntityId(card: Record<string, unknown>): string | null {
+  const direct = nonEmptyString(card.entity);
+  if (direct) return direct;
+  const entities = card.entities;
+  if (Array.isArray(entities) && entities.length === 1) {
+    const first = entities[0];
+    if (typeof first === "string") return nonEmptyString(first);
+    if (first && typeof first === "object" && !Array.isArray(first)) {
+      return nonEmptyString((first as { entity?: unknown }).entity);
+    }
+  }
+  return null;
+}
+
 /**
  * Entity id a popup row can be pinned by.
  * Section titles and the Status chips card are not rows. A light row pins its inner card.
@@ -298,12 +312,12 @@ export function pinEntityId(config: Record<string, unknown> | null | undefined):
     const type = current.type;
     if (type === SECTION_TITLE) return null;
     if (typeof type === "string" && type.endsWith("chips-card")) return null;
-    if (!isWrapperType(type)) return nonEmptyString(current.entity);
+    if (!isWrapperType(type)) return extractCardEntityId(current);
     const card = current.card;
     if (typeof card !== "object" || card === null || Array.isArray(card)) return null;
     current = card as Record<string, unknown>;
   }
-  return nonEmptyString(current.entity);
+  return extractCardEntityId(current);
 }
 
 /** Stored pin order, original card objects, first entity id only. */

@@ -7,6 +7,7 @@ import { buildPopupConfig } from "./popup-cards";
 import { areaPresenceBadge } from "./presence";
 import { collapsedDotSlots, parseHideSections, ROLLUP_ORDER, sectionRollups, sectionTitle, withoutSections, type RollupId, type SectionRollup } from "./rollups";
 import { applyChipPins, areaDisplay, classifyArea, type AreaSections, type ClassifierHass, type EntityState } from "./sections";
+import type { ThermostatCardChoice } from "./thermostat-card";
 
 /** Stable id for the demo popup hash (`#area-demo`). Not a Home Assistant area. */
 export const DEMO_AREA_ID = "demo";
@@ -81,6 +82,7 @@ export interface PresentAreaOptions {
   chipPins?: readonly string[];
   keepChipSensorsInList?: boolean;
   popupHash?: string;
+  thermostatCard?: ThermostatCardChoice;
 }
 
 export interface AreaPresentation {
@@ -250,6 +252,7 @@ export function presentArea(
         entityOrder: options.entityOrder,
         lightTint: options.popupLightTint !== undefined ? options.popupLightTint : lightTint,
         ...(options.popupHash ? { popupHash: options.popupHash } : {}),
+        ...(options.thermostatCard ? { thermostatCard: options.thermostatCard } : {}),
       },
     ),
     rollups: sectionRollups(sections, content.states, disabled),
