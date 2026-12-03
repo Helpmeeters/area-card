@@ -52,6 +52,7 @@ import { syncCardThemeFallback } from "./theme";
 import "./floor-card";
 import "./floors-card";
 import "./adaptive-lighting";
+import "./alarm-panel-card";
 import "./camera-row";
 import "./device-row";
 import "./light-row";

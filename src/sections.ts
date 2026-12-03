@@ -127,6 +127,8 @@ export interface AdaptiveLightingGroup {
 export interface AlarmSystemItem {
   deviceId: string;
   name: string;
+  /** Alarm control panel entity id linked to this system device (e.g. via `via_device_id`), if any. */
+  panelEntityId?: string;
   recentActivityEntityId?: string;
   lowBatteryCountEntityId?: string;
   criticalBatteryCountEntityId?: string;
@@ -578,6 +580,7 @@ export function membershipKey(areaId: string, name: string, icon: string, sectio
       [
         sys.deviceId,
         sys.name,
+        sys.panelEntityId ?? "",
         sys.recentActivityEntityId ?? "",
         sys.lowBatteryCountEntityId ?? "",
         sys.criticalBatteryCountEntityId ?? "",
@@ -1434,7 +1437,9 @@ function collectAlarmCompanions(
   }
 
   const alarmPanelDeviceIds = new Set<string>();
+  const panelByDeviceId = new Map<string, string>();
   const panelParentDeviceIds = new Set<string>();
+  const panelByParentDeviceId = new Map<string, string>();
   const panelTroubles: Record<string, string[]> = {};
   const absorbedIds = new Set<string>();
 
@@ -1442,8 +1447,12 @@ function collectAlarmCompanions(
     const deviceId = entryById.get(panelId)?.device_id;
     if (!deviceId) continue;
     alarmPanelDeviceIds.add(deviceId);
+    if (!panelByDeviceId.has(deviceId)) panelByDeviceId.set(deviceId, panelId);
     const parentId = devices[deviceId]?.via_device_id;
-    if (parentId) panelParentDeviceIds.add(parentId);
+    if (parentId) {
+      panelParentDeviceIds.add(parentId);
+      if (!panelByParentDeviceId.has(parentId)) panelByParentDeviceId.set(parentId, panelId);
+    }
     const devEntries = byDevice.get(deviceId) ?? [];
     const troubles: string[] = [];
     for (const entry of devEntries) {
@@ -1522,9 +1531,13 @@ function collectAlarmCompanions(
       actionButtonEntityIds.length > 0
     ) {
       const name = (device?.name_by_user || device?.name || "Security System").trim();
+      const linkedPanelId =
+        panelByParentDeviceId.get(deviceId) ??
+        (device?.via_device_id ? panelByDeviceId.get(device.via_device_id) : undefined);
       alarmSystems.push({
         deviceId,
         name,
+        ...(linkedPanelId ? { panelEntityId: linkedPanelId } : {}),
         ...(recentActivityEntityId ? { recentActivityEntityId } : {}),
         ...(lowBatteryCountEntityId ? { lowBatteryCountEntityId } : {}),
         ...(criticalBatteryCountEntityId ? { criticalBatteryCountEntityId } : {}),

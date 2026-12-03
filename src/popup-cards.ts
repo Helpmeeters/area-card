@@ -1,4 +1,5 @@
 import { adaptiveLightingCardConfig } from "./adaptive-lighting";
+import { alarmPanelCardConfig } from "./alarm-panel-card";
 import { formatBermudaDistance, type BermudaLocatedEntity } from "./bermuda";
 import { CAMERA_ROW_TAG } from "./camera-detections";
 import { formatDeviceSensors, sensorLabel } from "./device-row";
@@ -768,24 +769,6 @@ export function alarmSupportedStates(state: EntityState | undefined): string[] {
   return ["armed_home", "armed_away"];
 }
 
-function alarmControlPanelCard(
-  entity: string,
-  states: Record<string, EntityState>,
-  roomName: string,
-): Record<string, unknown> {
-  return named(
-    {
-      type: mushroomCardType("alarm-control-panel-card"),
-      entity,
-      states: alarmSupportedStates(states[entity]),
-      grid_options: FULL,
-    },
-    entity,
-    states,
-    roomName,
-  );
-}
-
 function countActiveAlarmAlerts(
   sections: AreaSections,
   states: Record<string, EntityState>,
@@ -1157,26 +1140,50 @@ function alarmCards(
   layout: RowLayout,
 ): Record<string, unknown>[] {
   const cards: Record<string, unknown>[] = [];
-  const panelAlerts: Record<string, unknown>[] = [];
+  const allSystems = sections.alarmSystems ?? [];
+  const systemsByPanel = new Map<string, AlarmSystemItem[]>();
+  const orphanSystems: AlarmSystemItem[] = [];
+  const panelSet = new Set(sections.alarms);
+
+  for (const system of allSystems) {
+    const targetPanel =
+      system.panelEntityId && panelSet.has(system.panelEntityId)
+        ? system.panelEntityId
+        : sections.alarms.length === 1
+          ? sections.alarms[0]
+          : undefined;
+    if (targetPanel) {
+      const list = systemsByPanel.get(targetPanel);
+      if (list) list.push(system);
+      else systemsByPanel.set(targetPanel, [system]);
+    } else {
+      orphanSystems.push(system);
+    }
+  }
+
   for (const entity of sections.alarms) {
+    const panelTroubles = sections.alarmPanelTroubles?.[entity];
+    const relatedSystems = systemsByPanel.get(entity);
+    const title = entityTitle(entity, states, roomName);
     cards.push(
       withDeviceSensors(
-        alarmControlPanelCard(entity, states, roomName),
+        alarmPanelCardConfig({
+          entity,
+          name: title && !title.startsWith("{{") ? title : undefined,
+          roomName,
+          states: alarmSupportedStates(states[entity]),
+          panelTroubles,
+          systems: relatedSystems,
+        }),
         sections.deviceSensors?.[entity],
         states,
         roomName,
         entity,
       ),
     );
-    for (const troubleId of sections.alarmPanelTroubles?.[entity] ?? []) {
-      if (states[troubleId]?.state === "on") {
-        panelAlerts.push(alarmTroubleAlertCard(troubleId, states, roomName, layout));
-      }
-    }
   }
-  if (panelAlerts.length > 0) cards.push(...pairHalfWidthCards(panelAlerts));
 
-  for (const system of sections.alarmSystems ?? []) {
+  for (const system of orphanSystems) {
     cards.push(...alarmSystemCards(system, states, roomName, layout));
   }
 

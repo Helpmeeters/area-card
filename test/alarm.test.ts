@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import {
+  ALARM_PANEL_CARD,
+  alarmPanelActions,
+  alarmPanelAlerts,
+  alarmPanelAllEntities,
+  alarmPanelModes,
+  alarmPanelRequiresCode,
+  alarmPanelSubtitle,
+  type AlarmPanelCardConfig,
+} from "../src/alarm-panel-card";
 import { buildBatteryIndex, shownBattery } from "../src/battery";
 import { buildButtonConfig } from "../src/button-config";
 import { sectionTooltipCards } from "../src/dot-tooltip";
@@ -455,6 +465,7 @@ describe("alarm_control_panel & Alarm.com system/keypad classification", () => {
     const sys = sections.alarmSystems![0];
     assert.equal(sys.deviceId, "sys");
     assert.equal(sys.name, "Reutter's Home");
+    assert.equal(sys.panelEntityId, "alarm_control_panel.front_entry_panel");
     assert.equal(sys.recentActivityEntityId, "sensor.front_entry_reutter_s_home_recent_activity");
     assert.equal(sys.lowBatteryCountEntityId, "sensor.front_entry_reutter_s_home_low_battery_count");
     assert.equal(sys.criticalBatteryCountEntityId, "sensor.front_entry_reutter_s_home_critical_battery_count");
@@ -518,7 +529,7 @@ describe("alarm popup rendering", () => {
     ]);
   });
 
-  it("renders the panel, recent activity, active trouble alerts, action buttons, and keypads cleanly", () => {
+  it("consolidates recent activity, active trouble alerts, and action buttons into the panel card while keeping keypads", () => {
     const hass = liveFrontEntryFixture();
     const sections = classifyArea(hass, "front_door");
     const cards = buildPopupCards(sections, hass.states!, "Front Entry", new Set(), {
@@ -542,54 +553,84 @@ describe("alarm popup rendering", () => {
 
     const body = alarmSection.slice(1);
 
-    // 1. Alarm control panel card
-    const panelCard = body.find((c) => c.type === mushroomCardType("alarm-control-panel-card"));
+    // 1. Consolidated alarm panel card absorbs system hub & panel troubles
+    const panelCard = body.find((c) => c.type === ALARM_PANEL_CARD) as AlarmPanelCardConfig | undefined;
     assert.ok(panelCard);
     assert.equal(panelCard.entity, "alarm_control_panel.front_entry_panel");
     assert.deepEqual(panelCard.states, ["armed_home", "armed_away"]);
     assert.deepEqual(panelCard.grid_options, { columns: 12 });
+    assert.equal(panelCard.systems?.length, 1);
+    assert.equal(panelCard.systems![0].deviceId, "sys");
+    assert.deepEqual(panelCard.panel_troubles, [
+      "binary_sensor.front_entry_panel_malfunction",
+      "binary_sensor.front_entry_panel_trouble",
+    ]);
 
-    // 2. Recent Activity card (prefix stripped)
-    const activityCard = body.find((c) => c.entity === "sensor.front_entry_reutter_s_home_recent_activity");
-    assert.ok(activityCard);
-    assert.equal(activityCard.primary, "Recent Activity");
-    assert.equal(activityCard.secondary, "Disarmed by Andrew Ruetter");
+    // Absorbed entities no longer render as separate cards in the popup
+    assert.equal(body.some((c) => c.entity === "sensor.front_entry_reutter_s_home_recent_activity"), false);
+    assert.equal(body.some((c) => c.entity === "binary_sensor.front_entry_reutter_s_home_sensor_low_battery"), false);
+    assert.equal(body.some((c) => c.entity === "binary_sensor.front_entry_reutter_s_home_camera_not_reachable"), false);
+    assert.equal(body.some((c) => c.entity === "button.front_entry_reutter_s_home_stop_alarms"), false);
+    assert.equal(body.some((c) => c.entity === "button.front_entry_reutter_s_home_clear_alarms_in_memory"), false);
 
-    // 3. Active trouble alerts only (2 active; 8 off omitted; low_battery_count merged without duplication)
-    const lowBatAlert = body.find((c) => c.entity === "binary_sensor.front_entry_reutter_s_home_sensor_low_battery");
-    assert.ok(lowBatAlert);
-    assert.equal(lowBatAlert.primary, "Sensor Low Battery");
-    assert.match(String(lowBatAlert.secondary), /4 devices.*Downstairs Patio Door/);
-    assert.equal(
-      body.some((c) => c.entity === "sensor.front_entry_reutter_s_home_low_battery_count"),
-      false,
+    // 2. Three-way modes (Disarmed / Home / Away)
+    const modes = alarmPanelModes(hass.states!["alarm_control_panel.front_entry_panel"], panelCard.states);
+    assert.deepEqual(
+      modes.map((m) => m.mode),
+      ["disarmed", "armed_home", "armed_away"],
     );
 
-    const camAlert = body.find((c) => c.entity === "binary_sensor.front_entry_reutter_s_home_camera_not_reachable");
+    // 3. Recent Activity is the subtitle and links to its own entity popup
+    const subtitle = alarmPanelSubtitle(panelCard.entity, panelCard.systems!, hass.states!);
+    assert.equal(subtitle.text, "Disarmed by Andrew Ruetter");
+    assert.equal(subtitle.entityId, "sensor.front_entry_reutter_s_home_recent_activity");
+    assert.equal(subtitle.isRecentActivity, true);
+
+    // 4. Active trouble/battery alerts absorbed into header pills (2 active; off/0-count omitted; no low_battery duplication)
+    const alerts = alarmPanelAlerts(panelCard.panel_troubles!, panelCard.systems!, hass.states!, "Front Entry");
+    assert.equal(alerts.length, 2);
+    const lowBat = alerts.find((a) => a.entityId === "binary_sensor.front_entry_reutter_s_home_sensor_low_battery");
+    assert.ok(lowBat);
+    assert.equal(lowBat.title, "Sensor Low Battery");
+    assert.equal(lowBat.badge, "4");
+    assert.match(lowBat.tooltip, /4 devices:.*Downstairs Patio Door/);
+    assert.equal(lowBat.pairedEntityId, "sensor.front_entry_reutter_s_home_low_battery_count");
+
+    const camAlert = alerts.find((a) => a.entityId === "binary_sensor.front_entry_reutter_s_home_camera_not_reachable");
     assert.ok(camAlert);
-    assert.equal(camAlert.primary, "Camera Not Reachable");
-    assert.equal(camAlert.secondary, "Problem · 1 active");
+    assert.equal(camAlert.title, "Camera Not Reachable");
+    assert.equal(camAlert.badge, "1");
 
-    // Off trouble sensors and 0-count sensors stay out
-    assert.equal(body.some((c) => c.entity === "binary_sensor.front_entry_reutter_s_home_ac_failure"), false);
-    assert.equal(body.some((c) => c.entity === "sensor.front_entry_reutter_s_home_critical_battery_count"), false);
-    assert.equal(body.some((c) => c.entity === "sensor.front_entry_reutter_s_home_active_auto_off_timers"), false);
+    // 5. Action buttons absorbed into controls row
+    const actions = alarmPanelActions(panelCard.systems!, hass.states!, "Front Entry");
+    assert.deepEqual(
+      actions.map((a) => ({ entityId: a.entityId, title: a.title, serviceDomain: a.serviceDomain })),
+      [
+        {
+          entityId: "button.front_entry_reutter_s_home_stop_alarms",
+          title: "Stop Alarms",
+          serviceDomain: "button",
+        },
+        {
+          entityId: "button.front_entry_reutter_s_home_clear_alarms_in_memory",
+          title: "Clear Alarms In Memory",
+          serviceDomain: "button",
+        },
+      ],
+    );
 
-    // 4. Action buttons with system prefix stripped and button.press tap action
-    const stopBtn = body.find((c) => c.entity === "button.front_entry_reutter_s_home_stop_alarms");
-    assert.ok(stopBtn);
-    assert.equal(stopBtn.primary, "Stop Alarms");
-    assert.deepEqual(stopBtn.tap_action, {
-      action: "perform-action",
-      perform_action: "button.press",
-      target: { entity_id: "button.front_entry_reutter_s_home_stop_alarms" },
-    });
+    // 6. All consolidated entities remain reachable for individual more-info popups
+    const allEntities = alarmPanelAllEntities(panelCard, hass.states!);
+    const entityIds = allEntities.map((e) => e.entityId);
+    assert.equal(entityIds.includes("alarm_control_panel.front_entry_panel"), true);
+    assert.equal(entityIds.includes("sensor.front_entry_reutter_s_home_recent_activity"), true);
+    assert.equal(entityIds.includes("binary_sensor.front_entry_reutter_s_home_sensor_low_battery"), true);
+    assert.equal(entityIds.includes("sensor.front_entry_reutter_s_home_low_battery_count"), true);
+    assert.equal(entityIds.includes("binary_sensor.front_entry_reutter_s_home_camera_not_reachable"), true);
+    assert.equal(entityIds.includes("button.front_entry_reutter_s_home_stop_alarms"), true);
+    assert.equal(entityIds.includes("button.front_entry_reutter_s_home_clear_alarms_in_memory"), true);
 
-    const clearBtn = body.find((c) => c.entity === "button.front_entry_reutter_s_home_clear_alarms_in_memory");
-    assert.ok(clearBtn);
-    assert.equal(clearBtn.primary, "Clear Alarms In Memory");
-
-    // 5. Keypads: Keypad One (None battery -> "OK"), Keypad Two (Low battery -> "OK · Battery: Low", red)
+    // 7. Keypads remain below the panel card: Keypad One ("OK"), Keypad Two ("OK · Battery: Low", red)
     const kp1Card = body.find((c) => c.primary === "Keypad One");
     assert.ok(kp1Card);
     assert.equal(kp1Card.secondary, "OK");
@@ -601,7 +642,7 @@ describe("alarm popup rendering", () => {
     assert.equal(kp2Card.icon_color, "red");
   });
 
-  it("shows panel malfunction/trouble alerts only when on", () => {
+  it("shows panel malfunction/trouble alerts inside the panel card only when on", () => {
     const hass = liveFrontEntryFixture();
     hass.states!["binary_sensor.front_entry_panel_malfunction"] = state(
       "binary_sensor.front_entry_panel_malfunction",
@@ -613,8 +654,42 @@ describe("alarm popup rendering", () => {
       literalState: true,
       viewportWidth: 900,
     });
-    assert.equal(cards.some((c) => c.entity === "binary_sensor.front_entry_panel_malfunction"), true);
-    assert.equal(cards.some((c) => c.entity === "binary_sensor.front_entry_panel_trouble"), false);
+    const panelCard = cards.find((c) => c.type === ALARM_PANEL_CARD) as AlarmPanelCardConfig | undefined;
+    assert.ok(panelCard);
+    const alerts = alarmPanelAlerts(panelCard.panel_troubles!, panelCard.systems!, hass.states!, "Front Entry");
+    assert.equal(alerts.some((a) => a.entityId === "binary_sensor.front_entry_panel_malfunction"), true);
+    assert.equal(alerts.some((a) => a.entityId === "binary_sensor.front_entry_panel_trouble"), false);
+  });
+
+  it("handles PIN code requirements and orphan alarm systems without a panel", () => {
+    const noCode = state("alarm_control_panel.p", "disarmed", { code_format: null, code_arm_required: false });
+    assert.equal(alarmPanelRequiresCode(noCode, "armed_away"), false);
+    assert.equal(alarmPanelRequiresCode(noCode, "disarmed"), false);
+
+    const pinOnlyDisarm = state("alarm_control_panel.p", "armed_away", {
+      code_format: "number",
+      code_arm_required: false,
+    });
+    assert.equal(alarmPanelRequiresCode(pinOnlyDisarm, "armed_home"), false);
+    assert.equal(alarmPanelRequiresCode(pinOnlyDisarm, "disarmed"), true);
+
+    const pinAlways = state("alarm_control_panel.p", "disarmed", {
+      code_format: "number",
+      code_arm_required: true,
+    });
+    assert.equal(alarmPanelRequiresCode(pinAlways, "armed_away"), true);
+    assert.equal(alarmPanelRequiresCode(pinAlways, "disarmed"), true);
+
+    // Fallback when an area has an alarmSystem but no alarm_control_panel
+    const hass = liveFrontEntryFixture();
+    const sections = classifyArea(hass, "front_door");
+    const noPanelSections = { ...sections, alarms: [], alarmPanelTroubles: undefined };
+    const cards = sectionPopupCards("alarms", noPanelSections, hass.states!, "Front Entry", new Set(), {
+      literalState: true,
+      viewportWidth: 900,
+    });
+    assert.equal(cards.some((c) => c.entity === "sensor.front_entry_reutter_s_home_recent_activity"), true);
+    assert.equal(cards.some((c) => c.entity === "button.front_entry_reutter_s_home_stop_alarms"), true);
   });
 });
 
