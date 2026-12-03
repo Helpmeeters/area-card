@@ -12,7 +12,13 @@ import {
   syncCloseButtonTooltip,
   syncPinEditButton,
 } from "../src/header-tooltips";
-import { areaSettingsPath, ensureHeaderButtons, insertAreaEditButton, pinSwitchStyles } from "../src/popup-chrome";
+import {
+  areaSettingsPath,
+  ensureHeaderButtons,
+  insertAreaEditButton,
+  pinSwitchStyles,
+  syncPopupCardGridLayout,
+} from "../src/popup-chrome";
 import { emptySections } from "../src/sections";
 
 const picture = "https://ha.local/api/image/serve/kitchen";
@@ -238,6 +244,47 @@ describe("popup chrome", () => {
     );
     assert.match(tinted, /\.bubble-pop-up-background[\s\S]*rgba\(255,\s*180,\s*90/);
     assert.equal(tinted.includes("text-shadow: 0 1px 2px rgba(0,0,0,.65)"), false);
+  });
+
+  it("dispatches card-updated when a popup hui-card swaps its inner card element", () => {
+    const events: string[] = [];
+    const mushroom = { tag: "area-card-mushroom-climate-card" } as unknown as Element;
+    const temperate = { tag: "temperate-card" } as unknown as Element;
+    const emptyCard = {
+      firstElementChild: null as Element | null,
+      dispatchEvent(event: Event) {
+        events.push(`empty:${event.type}`);
+        return true;
+      },
+    };
+    const thermostatCard = {
+      firstElementChild: mushroom as Element | null,
+      dispatchEvent(event: Event) {
+        events.push(`thermostat:${event.type}:${String(event.bubbles)}`);
+        return true;
+      },
+    };
+    const root = {
+      querySelectorAll(selector: string) {
+        assert.equal(selector, ".area-card-bubbles-grid-container > .card > hui-card");
+        return [emptyCard, thermostatCard];
+      },
+    } as unknown as ParentNode;
+
+    syncPopupCardGridLayout(root);
+    assert.deepEqual(events, ["thermostat:card-updated:false"]);
+
+    // Same inner element does not re-dispatch.
+    syncPopupCardGridLayout(root);
+    assert.deepEqual(events, ["thermostat:card-updated:false"]);
+
+    // Swapping the inner element (e.g. Mushroom Climate -> Temperate) re-dispatches once.
+    thermostatCard.firstElementChild = temperate;
+    syncPopupCardGridLayout(root);
+    assert.deepEqual(events, ["thermostat:card-updated:false", "thermostat:card-updated:false"]);
+
+    syncPopupCardGridLayout(root);
+    assert.deepEqual(events, ["thermostat:card-updated:false", "thermostat:card-updated:false"]);
   });
 });
 

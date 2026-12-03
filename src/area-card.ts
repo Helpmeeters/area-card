@@ -115,7 +115,7 @@ import {
 } from "./group-suggestions";
 import { syncGroupSuggestions, type GroupSelectionSession } from "./group-ui";
 import { syncAreaEditButton, syncCloseButtonTooltip, syncPinEditButton } from "./header-tooltips";
-import { areaSettingsPath, ensureHeaderButtons } from "./popup-chrome";
+import { areaSettingsPath, ensureHeaderButtons, syncPopupCardGridLayout } from "./popup-chrome";
 import { emptyCreatableSections, syncSectionAddActions } from "./section-add";
 import { withoutSections, type RollupId, type SectionRollup } from "./rollups";
 import { areaMediaPlayers, areaUnavailable, membershipKey, type AreaSections, type ClassifierHass } from "./sections";
@@ -1126,6 +1126,7 @@ class AreaCard extends HTMLElement {
         syncCloseButtonTooltip(actions);
         syncBatteryButton(battery, cachedBatteryMode(areaId, instanceId));
       }
+      syncPopupCardGridLayout(root);
       this.paintBatteries(cachedBatteryMode(areaId, instanceId));
       if (this._hass) {
         syncEntityEditControls(root, this._hass, {

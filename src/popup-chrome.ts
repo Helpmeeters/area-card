@@ -179,3 +179,24 @@ export function ensureHeaderButtons(
   if (close.previousElementSibling !== gear) actions.insertBefore(gear, close);
   if (gear.previousElementSibling !== pencil) actions.insertBefore(pencil, gear);
 }
+
+const syncedPopupCardChild = new WeakMap<Element, Element>();
+
+/**
+ * Re-run Bubble Card's grid layout whenever a popup `hui-card` replaces its
+ * inner card element (for example, switching thermostat cards from Mushroom
+ * Climate with fixed `rows: 1` to Temperate with `rows: "auto"`). Home
+ * Assistant's `hui-card._loadElement()` swaps `firstElementChild` on a type
+ * change without firing `card-updated`, leaving stale `.fit-rows` and
+ * `--row-size` on the `.card` wrapper.
+ */
+export function syncPopupCardGridLayout(root: ParentNode): void {
+  if (typeof root.querySelectorAll !== "function") return;
+  for (const card of root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card > hui-card`)) {
+    const child = card.firstElementChild;
+    if (!child) continue;
+    if (syncedPopupCardChild.get(card) === child) continue;
+    syncedPopupCardChild.set(card, child);
+    card.dispatchEvent(new Event("card-updated", { bubbles: false, composed: false }));
+  }
+}
