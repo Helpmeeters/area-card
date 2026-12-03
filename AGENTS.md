@@ -18,15 +18,58 @@ Use that path. The skill's setup check looks in the repo and `~/.claude/skills/g
 
 Wonderwood: `http://treetop:8123/dynamic-home/home`. Lovelace UI is inside open shadow roots. Query through them. The page is ready when `document.querySelector("home-assistant").hass` is set. Loaded card URLs are the `performance.getEntriesByType("resource")` entries whose name contains `area-card.js`.
 
-A screenshot of the login page means the browse session is logged out. Import cookies and open the dashboard again:
+A screenshot of the login page means the browse session is logged out. Do **not** run `cookie-import-browser` — it triggers a macOS Keychain password prompt for "Chrome Safe Storage" and Home Assistant does not use cookies for frontend auth anyway. Instead, seed `localStorage.hassTokens` on the `http://treetop:8123` origin using `HASS_TOKEN` from `/Users/andrewreutter/.hermes/.env`, then reload:
 
 ```bash
+B="$HOME/.cursor/skills/gstack/browse/dist/browse"
 "$B" goto "http://treetop:8123/dynamic-home/home"
-"$B" cookie-import-browser chrome --domain treetop
+node --input-type=module << 'EOF'
+import { execFileSync } from "node:child_process";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+
+const env = Object.fromEntries(
+  readFileSync("/Users/andrewreutter/.hermes/.env", "utf8")
+    .split("\n")
+    .flatMap((line) => {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) return [];
+      const i = trimmed.indexOf("=");
+      if (i < 1) return [];
+      let value = trimmed.slice(i + 1);
+      if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
+        value = value.slice(1, -1);
+      }
+      return [[trimmed.slice(0, i), value]];
+    }),
+);
+
+const base = env.HASS_URL.replace(/\/$/, "");
+const payload = {
+  hassUrl: base,
+  clientId: `${base}/`,
+  expires: Date.now() + 1000 * 60 * 60 * 24 * 30,
+  expires_in: 60 * 60 * 24 * 30,
+  refresh_token: "",
+  access_token: env.HASS_TOKEN,
+};
+const tmp = "/tmp/ha-auth-expr.js";
+const expr = `(() => { localStorage.setItem("hassTokens", ${JSON.stringify(JSON.stringify(payload))}); return "ok"; })()`;
+writeFileSync(tmp, expr, { mode: 0o600 });
+try {
+  execFileSync(`${process.env.HOME}/.cursor/skills/gstack/browse/dist/browse`, ["eval", tmp], {
+    stdio: "inherit",
+  });
+} finally {
+  unlinkSync(tmp);
+}
+EOF
 "$B" goto "http://treetop:8123/dynamic-home/home"
 ```
 
-The browser name comes before `--domain`. Import after a treetop page is open. A Keychain prompt for "Chrome Safe Storage" means the session stays logged out until that prompt is allowed.
+Open a treetop URL first so `localStorage` writes to the `http://treetop:8123` origin. Never print or log the token.
 
 ## Home Assistant
 
