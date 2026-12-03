@@ -650,10 +650,6 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
     private pressedActionId?: string;
     private pressedTimer?: ReturnType<typeof setTimeout>;
 
-    createRenderRoot(): HTMLElement {
-      return this;
-    }
-
     getCardSize(): number {
       return 2;
     }
@@ -764,9 +760,10 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
       const hasAbsorbed = allEntities.length > 1;
 
       if (!this.root) {
+        const shadow = this.shadowRoot ?? this.attachShadow({ mode: "open" });
         this.root = document.createElement("ha-card");
         this.root.className = "area-card-alarm-panel";
-        this.append(this.root);
+        shadow.append(this.root);
       }
       const card = this.root;
       card.style.cssText = [
