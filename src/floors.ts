@@ -1,5 +1,7 @@
 import { areaSortPresenceInfo, comparePresence, floorSortPresenceInfo } from "./presence";
-import { classifyArea, type AreaEntry, type ClassifierHass } from "./sections";
+import { ROLLUP_ORDER, sectionHasEntities, type RollupId } from "./rollups";
+import { isCreatableSection } from "./section-add";
+import { classifyArea, type AreaEntry, type AreaSections, type ClassifierHass } from "./sections";
 
 /** Registry order, which is hass.floors key order. Do not sort. */
 export function floorIds(hass: ClassifierHass): string[] | undefined {
@@ -77,4 +79,16 @@ export function floorsSortedByPresence(
     })
     .sort((a, b) => comparePresence(a.presence, b.presence) || a.index - b.index)
     .map((entry) => entry.floorId);
+}
+
+/** Sections absent on every area of a floor (creatable sections and light-inferred occupancy stay unhidden). */
+export function computeFloorHide(sectionsList: AreaSections[]): RollupId[] {
+  if (sectionsList.length === 0) return [];
+  const hasAnyLights = sectionsList.some((section) => section.lights.length > 0);
+  return ROLLUP_ORDER.filter(
+    (id) =>
+      !isCreatableSection(id) &&
+      !(id === "occupancy" && hasAnyLights) &&
+      sectionsList.every((section) => !sectionHasEntities(id, section)),
+  );
 }

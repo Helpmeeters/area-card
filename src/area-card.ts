@@ -56,6 +56,7 @@ import "./alarm-panel-card";
 import "./camera-row";
 import "./device-row";
 import "./light-row";
+import "./section-card";
 import "./section-title";
 import { entityScopeMap, setScopeEntityOrder, type AreaEntityOrder } from "./entity-order";
 import {
@@ -115,8 +116,18 @@ import {
   type OptimisticGroupRecord,
 } from "./group-suggestions";
 import { syncGroupSuggestions, type GroupSelectionSession } from "./group-ui";
-import { syncAreaEditButton, syncCloseButtonTooltip, syncPinEditButton } from "./header-tooltips";
-import { areaSettingsPath, ensureHeaderButtons, syncPopupCardGridLayout } from "./popup-chrome";
+import { syncAreaEditButton, syncBackButton, syncCloseButtonTooltip, syncPinEditButton } from "./header-tooltips";
+import { flattenPopupCards } from "./popup-cards";
+import {
+  areaSettingsPath,
+  closeRoomPage,
+  ensureHeaderButtons,
+  ensurePageBackButton,
+  syncPopupCardGridLayout,
+  syncRoomPageLayout,
+  syncRoomPagePresencePill,
+  syncRoomPageSemantics,
+} from "./popup-chrome";
 import { emptyCreatableSections, syncSectionAddActions } from "./section-add";
 import { withoutSections, type RollupId, type SectionRollup } from "./rollups";
 import { areaMediaPlayers, areaUnavailable, membershipKey, type AreaSections, type ClassifierHass } from "./sections";
@@ -174,13 +185,7 @@ interface PinnedCardElement extends HTMLElement {
 }
 
 function popupCardsFrom(config: Record<string, unknown>): readonly Record<string, unknown>[] {
-  const cards = config.cards;
-  if (!Array.isArray(cards)) return [];
-  const list: Record<string, unknown>[] = [];
-  for (const card of cards) {
-    if (card && typeof card === "object" && !Array.isArray(card)) list.push(card as Record<string, unknown>);
-  }
-  return list;
+  return flattenPopupCards(config.cards);
 }
 
 function applyPinnedHostStyle(host: HTMLElement): void {
@@ -393,6 +398,8 @@ class AreaCard extends HTMLElement {
   private pinEditing = false;
   private pinSticky = new Map<string, PinStickyState>();
   private pinStickyTimer = 0;
+  private backEl?: HTMLButtonElement;
+  private pageWasOpen = false;
   private pinEditEl?: HTMLButtonElement;
   private areaEditEl?: HTMLButtonElement;
   private batteryEl?: HTMLButtonElement;
@@ -1059,6 +1066,8 @@ class AreaCard extends HTMLElement {
     this.editFrame = 0;
     this.editHost = undefined;
     this.editTries = 0;
+    this.backEl = undefined;
+    this.pageWasOpen = false;
     this.pinEditEl = undefined;
     this.areaEditEl = undefined;
     this.batteryEl = undefined;
@@ -1103,8 +1112,19 @@ class AreaCard extends HTMLElement {
     this.applyingAreaEdit = true;
     this.editObserver?.disconnect();
     try {
+      syncRoomPageLayout(root);
       const popup = root.querySelector(".bubble-pop-up");
-      if (!popup?.classList.contains("is-popup-opened")) {
+      const opened = Boolean(popup?.classList.contains("is-popup-opened"));
+      if (popup) {
+        syncRoomPageSemantics(popup, { roomName: this.roomName, opened });
+      }
+      if (opened && !this.pageWasOpen) {
+        hideAreaDotTooltip();
+        const scroller = root.querySelector(".bubble-pop-up-container");
+        if (scroller instanceof HTMLElement) scroller.scrollTop = 0;
+      }
+      this.pageWasOpen = opened;
+      if (!opened) {
         if (this.pinEditing) {
           this.pinEditing = false;
           if (this.lastChipKey !== "") this.schedule();
@@ -1112,6 +1132,17 @@ class AreaCard extends HTMLElement {
         if (this.groupSession && !this.groupSession.saving) {
           this.groupSession = null;
         }
+      }
+      const headerContainer = root.querySelector(".bubble-header-container");
+      if (headerContainer) {
+        const back = this.headerButton(headerContainer, ".area-card-page-back", this.backEl, () => this.backButton());
+        this.backEl = back;
+        ensurePageBackButton(headerContainer, back);
+        syncBackButton(back);
+      }
+      const header = root.querySelector(".bubble-header");
+      if (header) {
+        syncRoomPagePresencePill(header, this.buttonInput?.presenceBadge ?? null, this.presenceIdentity);
       }
       const actions = root.querySelector(".bubble-header-actions");
       if (actions) {
@@ -1246,6 +1277,26 @@ class AreaCard extends HTMLElement {
     if (found instanceof HTMLButtonElement) return found;
     if (held && !held.isConnected) return held;
     return create();
+  }
+
+  private backButton(): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "bubble-header-action-button area-card-page-back";
+    button.style.padding = "0";
+    button.style.border = "none";
+    const icon = document.createElement("ha-icon");
+    icon.setAttribute("icon", "mdi:arrow-left");
+    icon.setAttribute("aria-hidden", "true");
+    icon.style.setProperty("--mdc-icon-size", "24px");
+    button.append(icon);
+    button.addEventListener("pointerdown", (event) => event.stopPropagation());
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeRoomPage(this.popupEl?.shadowRoot);
+    });
+    syncBackButton(button);
+    return button;
   }
 
   private pinEditButton(): HTMLButtonElement {
@@ -2355,7 +2406,7 @@ if (!registry.customCards.some((card) => card.type === "area-card")) {
   registry.customCards.push({
     type: "area-card",
     name: "Area Card",
-    description: "Area summary button and popup",
+    description: "Area summary button and room page",
     preview: true,
     documentationURL: "https://github.com/Helpmeeters/area-card",
   });

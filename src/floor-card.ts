@@ -10,7 +10,7 @@ import {
   floorSortByPresenceKey,
   type FloorRuntimeConfig,
 } from "./floor-state";
-import { areasOnFloor, floorDisplay, type AreaRef } from "./floors";
+import { areasOnFloor, computeFloorHide, floorDisplay, type AreaRef } from "./floors";
 import { floorPresenceInfo, formatPresenceBadge } from "./presence";
 import {
   DOT_GAP_PX,
@@ -19,17 +19,14 @@ import {
   FLOOR_CHEVRON_PX,
   collapsedDotSlots,
   floorDotRow,
-  ROLLUP_ORDER,
   rollupLabel,
-  sectionHasEntities,
   sectionRollups,
   withoutSections,
   type FloorDot,
   type RollupId,
   type SectionRollup,
 } from "./rollups";
-import { isCreatableSection } from "./section-add";
-import { applyChipPins, classifyArea, type AreaSections, type ClassifierHass } from "./sections";
+import { applyChipPins, classifyArea, type ClassifierHass } from "./sections";
 import { PINNED_KEY_PREFIX } from "./pinned-entities";
 import {
   createInstanceId,
@@ -796,21 +793,6 @@ function floorOccupancyTooltip(groups: readonly (readonly SectionRollup[])[]): s
     }
   }
   return merged ? rollupLabel(merged) : null;
-}
-
-function computeFloorHide(sectionsList: AreaSections[]): RollupId[] {
-  if (sectionsList.length === 0) return [];
-  // Creatable sections stay visible to section create actions even when every
-  // area on the floor currently has none (they are not on the dot row).
-  // Keep "occupancy" unhidden when any area has lights so rooms without
-  // occupancy sensors can still show the light-inferred Occupied? badge.
-  const hasAnyLights = sectionsList.some((section) => section.lights.length > 0);
-  return ROLLUP_ORDER.filter(
-    (id) =>
-      !isCreatableSection(id) &&
-      !(id === "occupancy" && hasAnyLights) &&
-      sectionsList.every((section) => !sectionHasEntities(id, section)),
-  );
 }
 
 if (!customElements.get("floor-card")) {

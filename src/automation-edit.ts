@@ -1,6 +1,6 @@
 import { pinEntityId } from "./pinned-entities";
 import type { ClassifierHass, EntityState, RegistryEntry } from "./sections";
-import { BUBBLE_CARDS_GRID } from "./tags";
+import { BUBBLE_CARDS_GRID, popupRowCells, SECTION_GRID_CLASS } from "./tags";
 
 const STYLE_ID = "area-card-entity-edit-style";
 const PAD_STYLE_ID = "area-card-entity-edit-pad";
@@ -117,6 +117,7 @@ export function entityEditTarget(entityId: string, hass: ClassifierHass): Entity
 
 export function entityEditStyles(): string {
   return [
+    `.${SECTION_GRID_CLASS} > .card:has(> .${ENTITY_EDIT_CLASS}),`,
     `.${BUBBLE_CARDS_GRID} > .card:has(> .${ENTITY_EDIT_CLASS}),`,
     `[data-pin-entity]:not(.area-card-pin-switch):has(> .${ENTITY_EDIT_CLASS}) {`,
     "  position: relative;",
@@ -146,6 +147,8 @@ export function entityEditStyles(): string {
     "    opacity: 0;",
     "    pointer-events: none;",
     "  }",
+    `  .${SECTION_GRID_CLASS} > .card:hover > .${ENTITY_EDIT_CLASS},`,
+    `  .${SECTION_GRID_CLASS} > .card:focus-within > .${ENTITY_EDIT_CLASS},`,
     `  .${BUBBLE_CARDS_GRID} > .card:hover > .${ENTITY_EDIT_CLASS},`,
     `  .${BUBBLE_CARDS_GRID} > .card:focus-within > .${ENTITY_EDIT_CLASS},`,
     `  [data-pin-entity]:not(.area-card-pin-switch):hover > .${ENTITY_EDIT_CLASS},`,
@@ -191,7 +194,7 @@ export function syncEntityEditControls(
   if (typeof root.querySelectorAll !== "function") return;
   const suppress = options.editing === true || options.disabled === true;
 
-  for (const cell of root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card`)) {
+  for (const cell of popupRowCells(root)) {
     syncHost(cell, entityIdOf(cell), hass, suppress);
   }
   for (const card of root.querySelectorAll("[data-pin-entity]:not(.area-card-pin-switch)")) {

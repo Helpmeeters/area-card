@@ -24,6 +24,14 @@ export function closeButtonTooltipText(): string {
   return "Close";
 }
 
+export function backButtonLabel(): string {
+  return "Back — Return to dashboard";
+}
+
+export function backButtonTooltipText(): string {
+  return "Back";
+}
+
 /** Attach consistent tooltip and dismiss listeners once to a header action button. */
 export function bindHeaderButtonTooltip(button: HTMLElement, text: string | (() => string)): void {
   button.removeAttribute("title");
@@ -54,4 +62,9 @@ export function syncCloseButtonTooltip(actions: Element): void {
   if (close instanceof HTMLElement) {
     bindHeaderButtonTooltip(close, closeButtonTooltipText);
   }
+}
+
+export function syncBackButton(button: HTMLButtonElement): void {
+  button.setAttribute("aria-label", backButtonLabel());
+  bindHeaderButtonTooltip(button, backButtonTooltipText);
 }

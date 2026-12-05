@@ -13,7 +13,7 @@ import { readViewportWidth, rowColumns, type HalfRowOptions, type LineMeasure } 
 import { rollupLabel, sectionColor, sectionIcon, sectionRollups, sectionTitle, type RollupId } from "./rollups";
 import type { AlarmKeypadItem, AlarmSystemItem, AreaSections, EntityState, SatelliteItem } from "./sections";
 import { buildThermostatCardConfig, type ThermostatCardChoice } from "./thermostat-card";
-import { areaHash, BUBBLE_CARD_TYPE, mushroomCardType } from "./tags";
+import { areaHash, BUBBLE_CARD_TYPE, mushroomCardType, SECTION_CARD_TYPE } from "./tags";
 
 const FULL = { columns: 12 };
 const UNAVAILABLE = "Unavailable";
@@ -78,9 +78,18 @@ export function buildPopupConfig(
     hash: layout?.popupHash ?? areaHash(areaId),
     name,
     icon,
-    bg_blur: 15,
+    hide_backdrop: true,
+    close_by_clicking_outside: false,
+    slide_to_close: false,
+    bg_blur: 0,
+    bg_opacity: 100,
+    shadow_opacity: 0,
+    width_desktop: "100vw",
+    margin: "0px",
+    margin_top_desktop: "0px",
+    margin_top_mobile: "0px",
     background_update: true,
-    cards: buildPopupCards(sections, states, name, disabledAutomations, layout),
+    cards: buildRoomPageCards(sections, states, name, disabledAutomations, layout),
   };
   const pictureStyles = picture ? pictureBackgroundStyles(picture, "popup") : undefined;
   const tintStyles =
@@ -89,7 +98,7 @@ export function buildPopupConfig(
   return config;
 }
 
-const POPUP_SECTION_ORDER = [
+export const POPUP_SECTION_ORDER = [
   "status",
   "climate",
   "lights",
@@ -110,7 +119,61 @@ const POPUP_SECTION_ORDER = [
   "automations",
 ] as const;
 
-type PopupSectionId = (typeof POPUP_SECTION_ORDER)[number];
+export type PopupSectionId = (typeof POPUP_SECTION_ORDER)[number];
+
+/** Full-width (12-col) room-page cards; all other sections sit in the responsive 2-col grid (6-col wide, 12-col narrow). */
+const FULL_WIDTH_PAGE_SECTIONS: ReadonlySet<PopupSectionId> = new Set(["status", "cameras"]);
+
+export function sectionCardColumns(id: PopupSectionId): 6 | 12 {
+  return FULL_WIDTH_PAGE_SECTIONS.has(id) ? 12 : 6;
+}
+
+/** Room page cards: each non-empty section becomes its own card on the page in `POPUP_SECTION_ORDER`. */
+export function buildRoomPageCards(
+  sections: AreaSections,
+  states: Record<string, EntityState> = {},
+  roomName = "",
+  disabledAutomations: ReadonlySet<string> = new Set(),
+  layout?: PopupLayout,
+): Record<string, unknown>[] {
+  const rows = resolveLayout(layout);
+  const cards: Record<string, unknown>[] = [];
+  for (const id of POPUP_SECTION_ORDER) {
+    const body = sectionBody(id, sections, states, roomName, disabledAutomations, rows);
+    if (body.length === 0) continue;
+    const heading = sectionHeading(id);
+    cards.push({
+      type: SECTION_CARD_TYPE,
+      section: id,
+      title: heading.title,
+      icon: heading.icon,
+      color: heading.color,
+      cards: body,
+      grid_options: { columns: sectionCardColumns(id) },
+    });
+  }
+  return cards;
+}
+
+/** Unwrap room-page section cards into the flat list of inner entity/row cards (for pinning and lookup). */
+export function flattenPopupCards(cards: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(cards)) return [];
+  const flat: Record<string, unknown>[] = [];
+  for (const card of cards) {
+    if (!card || typeof card !== "object" || Array.isArray(card)) continue;
+    const record = card as Record<string, unknown>;
+    if (record.type === SECTION_CARD_TYPE && Array.isArray(record.cards)) {
+      for (const inner of record.cards) {
+        if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+          flat.push(inner as Record<string, unknown>);
+        }
+      }
+      continue;
+    }
+    flat.push(record);
+  }
+  return flat;
+}
 
 export function buildPopupCards(
   sections: AreaSections,
@@ -584,10 +647,14 @@ function sensorCards(
   return cards;
 }
 
-function titleCard(id: RollupId | "status"): Record<string, unknown> {
-  const heading = id === "status"
+function sectionHeading(id: RollupId | "status"): { title: string; icon: string; color: string } {
+  return id === "status"
     ? STATUS_HEADING
     : { title: sectionTitle(id), icon: sectionIcon(id), color: sectionColor(id) };
+}
+
+function titleCard(id: RollupId | "status"): Record<string, unknown> {
+  const heading = sectionHeading(id);
   return {
     type: SECTION_TITLE,
     section: id,

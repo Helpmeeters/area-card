@@ -19,7 +19,7 @@ import {
   type PinnedLayoutWidth,
 } from "./pinned-entities";
 import type { ClassifierHass, EntityState } from "./sections";
-import { BUBBLE_CARDS_GRID } from "./tags";
+import { BUBBLE_CARDS_GRID, popupSectionGrids, SECTION_GRID_CLASS } from "./tags";
 import {
   fallbackLabelForChoice,
   thermostatCardEqual,
@@ -67,15 +67,18 @@ export function isPopupDragActive(root: ParentNode): boolean {
 
 export function popupEditStyles(): string {
   return [
+    `.${SECTION_GRID_CLASS} > .card[data-edit-draggable="1"],`,
     `.${BUBBLE_CARDS_GRID} > .card[data-edit-draggable="1"] {`,
     "  cursor: grab;",
     "  user-select: none;",
     "  -webkit-user-select: none;",
     "  position: relative;",
     "}",
+    `.${SECTION_GRID_CLASS} > .card[data-edit-draggable="1"] > :not(.area-card-pin-switch):not(.area-card-pin-menu):not(.area-card-battery-readout),`,
     `.${BUBBLE_CARDS_GRID} > .card[data-edit-draggable="1"] > :not(.area-card-pin-switch):not(.area-card-pin-menu):not(.area-card-battery-readout) {`,
     "  pointer-events: none !important;",
     "}",
+    `.${SECTION_GRID_CLASS} > .card:not([data-edit-draggable="1"]) > :not(.area-card-pin-switch):not(.area-card-pin-menu):not(.area-card-battery-readout):not(.area-card-pin-order-wrap),`,
     `.${BUBBLE_CARDS_GRID} > .card:not([data-edit-draggable="1"]) > :not(.area-card-pin-switch):not(.area-card-pin-menu):not(.area-card-battery-readout):not(.area-card-pin-order-wrap) {`,
     "  pointer-events: none !important;",
     "}",
@@ -105,6 +108,11 @@ export function popupEditStyles(): string {
     "  display: flex;",
     "  flex-direction: column;",
     "  margin-bottom: 4px;",
+    "  padding: 12px 14px 14px;",
+    "  border-radius: var(--area-card-section-border-radius, min(var(--ha-card-border-radius, 20px), 24px));",
+    "  background: var(--ha-card-background, var(--card-background-color, rgba(127, 127, 127, 0.08)));",
+    "  border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));",
+    "  box-sizing: border-box;",
     "}",
     ".area-card-pin-order-header {",
     "  display: flex;",
@@ -209,6 +217,11 @@ export function popupEditStyles(): string {
     "  display: flex;",
     "  flex-direction: column;",
     "  margin-bottom: 4px;",
+    "  padding: 12px 14px 14px;",
+    "  border-radius: var(--area-card-section-border-radius, min(var(--ha-card-border-radius, 20px), 24px));",
+    "  background: var(--ha-card-background, var(--card-background-color, rgba(127, 127, 127, 0.08)));",
+    "  border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));",
+    "  box-sizing: border-box;",
     "}",
     ".area-card-bg-header {",
     "  display: flex;",
@@ -259,6 +272,11 @@ export function popupEditStyles(): string {
     "  display: flex;",
     "  flex-direction: column;",
     "  margin-bottom: 4px;",
+    "  padding: 12px 14px 14px;",
+    "  border-radius: var(--area-card-section-border-radius, min(var(--ha-card-border-radius, 20px), 24px));",
+    "  background: var(--ha-card-background, var(--card-background-color, rgba(127, 127, 127, 0.08)));",
+    "  border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));",
+    "  box-sizing: border-box;",
     "}",
     ".area-card-thermostat-header {",
     "  display: flex;",
@@ -1444,22 +1462,16 @@ function scopeSlotElements(grid: HTMLElement, scope: string): HTMLElement[] {
   return out;
 }
 
-export function syncSectionDragOrder(
-  root: ParentNode,
-  options: {
-    editing: boolean;
-    onReorderScope: (draggedId: string, scopeIds: string[]) => void;
-  },
+function syncSortableContainer(
+  container: HTMLElement,
+  outerGrid: HTMLElement,
+  editing: boolean,
+  onReorderScope: (draggedId: string, scopeIds: string[]) => void,
+  scopePrefix = "",
 ): void {
-  const grid = root.querySelector(`.${BUBBLE_CARDS_GRID}`);
-  if (!(grid instanceof HTMLElement)) return;
-  if (activeDragGrids.has(grid)) {
-    if (options.editing) return;
-    activeDragGrids.delete(grid);
-  }
-
   let scopeIndex = 0;
-  for (const cell of [...grid.children]) {
+  let draggableCount = 0;
+  for (const cell of [...container.children]) {
     if (!(cell instanceof HTMLElement)) continue;
     cell.querySelector(":scope > .area-card-drag-handle")?.remove();
     if (
@@ -1474,30 +1486,31 @@ export function syncSectionDragOrder(
       delete cell.dataset.editEntity;
       continue;
     }
-    const entityId = options.editing ? pinEntityId(rowConfig(cell)) : null;
-    if (!options.editing || !entityId) {
+    const entityId = editing ? pinEntityId(rowConfig(cell)) : null;
+    if (!editing || !entityId) {
       delete cell.dataset.editDraggable;
       delete cell.dataset.editScope;
       delete cell.dataset.editEntity;
       continue;
     }
     cell.dataset.editDraggable = "1";
-    cell.dataset.editScope = String(scopeIndex);
+    cell.dataset.editScope = scopePrefix ? `${scopePrefix}:${scopeIndex}` : String(scopeIndex);
     cell.dataset.editEntity = entityId;
+    draggableCount += 1;
   }
 
-  if (!options.editing) {
-    sectionSortables.get(grid)?.destroy();
-    sectionSortables.delete(grid);
-    sectionReorderCallbacks.delete(grid);
+  if (!editing || (scopePrefix && draggableCount === 0)) {
+    sectionSortables.get(container)?.destroy();
+    sectionSortables.delete(container);
+    sectionReorderCallbacks.delete(container);
     return;
   }
 
-  sectionReorderCallbacks.set(grid, options.onReorderScope);
+  sectionReorderCallbacks.set(container, onReorderScope);
 
-  if (!sectionSortables.has(grid)) {
+  if (!sectionSortables.has(container)) {
     let initialScopeIds: string[] = [];
-    const sortable = sortableFactory(grid, {
+    const sortable = sortableFactory(container, {
       ...baseSortableOptions(),
       draggable: ".card[data-edit-draggable='1']",
       filter:
@@ -1505,10 +1518,11 @@ export function syncSectionDragOrder(
       preventOnFilter: false,
       onStart: (evt) => {
         hydrateSortableGhost(evt.item);
-        activeDragGrids.add(grid);
+        activeDragGrids.add(outerGrid);
+        activeDragGrids.add(container);
         const scope = evt.item instanceof HTMLElement ? evt.item.dataset.editScope : undefined;
         initialScopeIds = scope
-          ? scopeSlotElements(grid, scope)
+          ? scopeSlotElements(container, scope)
               .map((el) => el.dataset.editEntity)
               .filter((id): id is string => Boolean(id))
           : [];
@@ -1519,22 +1533,52 @@ export function syncSectionDragOrder(
         return canDropInScope(dragScope, targetScope);
       },
       onEnd: (evt) => {
-        activeDragGrids.delete(grid);
+        activeDragGrids.delete(outerGrid);
+        activeDragGrids.delete(container);
         if (!(evt.item instanceof HTMLElement)) return;
         const scope = evt.item.dataset.editScope;
         const fromId = evt.item.dataset.editEntity;
         if (!scope || !fromId) return;
-        const scopeIds = scopeSlotElements(grid, scope)
+        const scopeIds = scopeSlotElements(container, scope)
           .map((el) => el.dataset.editEntity)
           .filter((id): id is string => Boolean(id));
         const changed =
           scopeIds.length === initialScopeIds.length &&
           scopeIds.some((id, idx) => id !== initialScopeIds[idx]);
         if (changed) {
-          sectionReorderCallbacks.get(grid)?.(fromId, scopeIds);
+          sectionReorderCallbacks.get(container)?.(fromId, scopeIds);
         }
       },
     });
-    sectionSortables.set(grid, sortable);
+    sectionSortables.set(container, sortable);
   }
+}
+
+export function syncSectionDragOrder(
+  root: ParentNode,
+  options: {
+    editing: boolean;
+    onReorderScope: (draggedId: string, scopeIds: string[]) => void;
+  },
+): void {
+  const grid = root.querySelector(`.${BUBBLE_CARDS_GRID}`);
+  if (!(grid instanceof HTMLElement)) return;
+  if (activeDragGrids.has(grid)) {
+    if (options.editing) return;
+    activeDragGrids.delete(grid);
+  }
+
+  const sectionGrids = popupSectionGrids(grid);
+  if (sectionGrids.length > 0) {
+    sectionSortables.get(grid)?.destroy();
+    sectionSortables.delete(grid);
+    sectionReorderCallbacks.delete(grid);
+    sectionGrids.forEach((sectionGrid, idx) => {
+      const prefix = sectionGrid.dataset.section || `section-${idx}`;
+      syncSortableContainer(sectionGrid, grid, options.editing, options.onReorderScope, prefix);
+    });
+    return;
+  }
+
+  syncSortableContainer(grid, grid, options.editing, options.onReorderScope);
 }

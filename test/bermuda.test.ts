@@ -15,7 +15,7 @@ import { parseAreaConfig, presentArea } from "../src/demo";
 import { bermudaTooltipCards, sectionTooltipCards } from "../src/dot-tooltip";
 import { applyEntityOrderToSections, entityScopeMap } from "../src/entity-order";
 import { computeGroupSuggestions } from "../src/group-suggestions";
-import { buildPopupCards } from "../src/popup-cards";
+import { buildPopupCards, flattenPopupCards } from "../src/popup-cards";
 import { areaPresenceBadge, floorPresenceInfo } from "../src/presence";
 import { sectionHasEntities, sectionRollups, withoutSections } from "../src/rollups";
 import {
@@ -686,7 +686,7 @@ describe("Bermuda interaction with occupied badges, popups, tooltips, and config
     assert.equal(occRollup?.total, 1);
 
     // Status section includes both Occupancy 1/1 On and 3 Located chip
-    const popupCards = view.popup.cards as Record<string, unknown>[];
+    const popupCards = flattenPopupCards(view.popup.cards);
     const chipsCard = popupCards.find((card) => Array.isArray(card.chips)) as { chips: Record<string, unknown>[] };
     assert.ok(chipsCard);
     assert.ok(chipsCard.chips.some((chip) => chip.content === "Occupancy 1/1 On"));
@@ -850,7 +850,7 @@ describe("Bermuda interaction with occupied badges, popups, tooltips, and config
     const optOut = presentArea(parseAreaConfig({ area: "bedroom", show_bermuda: false }), hass);
     assert.deepEqual(optOut.buttonInput.presenceBadge, { text: "Occupied", occupied: true });
     assert.equal(optOut.sections.bermuda, undefined);
-    const optOutPopup = optOut.popup.cards as Record<string, unknown>[];
+    const optOutPopup = flattenPopupCards(optOut.popup.cards);
     assert.equal(
       optOutPopup.some((card) => card.title === "Located here"),
       false,
