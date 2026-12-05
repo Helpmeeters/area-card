@@ -15,15 +15,30 @@ export const SECTION_CARD_TAG = "area-card-section-card";
 export const SECTION_CARD_TYPE = `custom:${SECTION_CARD_TAG}`;
 export const SECTION_GRID_CLASS = "area-card-section-grid";
 export const SECTION_HEADER_CLASS = "area-card-section-header";
+export const PAGE_COLUMNS_CLASS = "area-card-page-columns";
+export const PAGE_COLUMN_CLASS = "area-card-page-column";
+
+/**
+ * Top-level `.card` wrappers inside the popup grid, whether direct children of
+ * `.${BUBBLE_CARDS_GRID}` (full-width bands / legacy flat grid) or packed inside
+ * `.${PAGE_COLUMN_CLASS}` masonry columns.
+ */
+export function popupTopCells(root: ParentNode): Element[] {
+  if (typeof root.querySelectorAll !== "function") return [];
+  const direct = [...root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card`)];
+  const hasColumns =
+    typeof root.querySelector === "function" && Boolean(root.querySelector(`.${PAGE_COLUMN_CLASS}`));
+  if (!hasColumns) return direct;
+  return [...direct, ...root.querySelectorAll(`.${PAGE_COLUMN_CLASS} > .card`)];
+}
 
 /**
  * Entity row cells inside the room page (nested inside `.area-card-section-grid`)
- * or a legacy flat Bubble cards grid. Queries `.${BUBBLE_CARDS_GRID} > .card`
- * first so both DOM shapes work through one path.
+ * or a legacy flat Bubble cards grid. Queries top-level card wrappers first so
+ * both DOM shapes work through one path.
  */
 export function popupRowCells(root: ParentNode): Element[] {
-  if (typeof root.querySelectorAll !== "function") return [];
-  const topCells = [...root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card`)];
+  const topCells = popupTopCells(root);
   const cells: Element[] = [];
   for (const cell of topCells) {
     const nested = nestedSectionCells(cell);

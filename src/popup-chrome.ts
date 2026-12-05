@@ -1,9 +1,62 @@
 import type { PresenceBadge } from "./button-config";
 import type { AreaIdentitySummary } from "./frigate-identity";
-import { BUBBLE_CARDS_GRID, SECTION_GRID_CLASS, SECTION_HEADER_CLASS } from "./tags";
+import {
+  BUBBLE_CARDS_GRID,
+  PAGE_COLUMN_CLASS,
+  PAGE_COLUMNS_CLASS,
+  SECTION_CARD_TYPE,
+  SECTION_GRID_CLASS,
+  SECTION_HEADER_CLASS,
+} from "./tags";
 
 export const ROOM_PAGE_WIDE_BREAKPOINT = 840;
+export const ROOM_PAGE_THREE_COL_BREAKPOINT = 1240;
+const ROOM_PAGE_GAP = 16;
+const HYDRATION_SETTLE_MS = 1500;
 const ROOM_PAGE_STYLE_ID = "area-card-room-page-style";
+
+/** Maximum number of room-page columns for a given container width. */
+export function roomPageColumnCount(containerWidth: number): 1 | 2 | 3 {
+  if (!Number.isFinite(containerWidth) || containerWidth < ROOM_PAGE_WIDE_BREAKPOINT) return 1;
+  if (containerWidth < ROOM_PAGE_THREE_COL_BREAKPOINT) return 2;
+  return 3;
+}
+
+/** Centered page max-width matched to the active number of columns. */
+export function roomPageMaxWidth(activeCols: number): number {
+  if (activeCols >= 3) return 1480;
+  if (activeCols === 2) return 1136;
+  return 680;
+}
+
+/**
+ * Distribute section cards into `columnCount` vertical columns using shortest-column-first
+ * packing (ties broken left-to-right), capping columns to `items.length` so sparse rooms
+ * stay centered without empty trailing tracks.
+ */
+export function packCardsIntoColumns<T>(
+  items: readonly { item: T; height: number }[],
+  columnCount: number,
+  gap = ROOM_PAGE_GAP,
+): T[][] {
+  if (items.length === 0) return [];
+  const colsCount = Math.max(1, Math.min(Math.floor(columnCount) || 1, items.length));
+  if (colsCount === 1) return [items.map((entry) => entry.item)];
+
+  const cols: T[][] = Array.from({ length: colsCount }, () => []);
+  const heights = new Array<number>(colsCount).fill(0);
+
+  for (const { item, height } of items) {
+    let best = 0;
+    for (let i = 1; i < colsCount; i += 1) {
+      if (heights[i] < heights[best]) best = i;
+    }
+    cols[best].push(item);
+    heights[best] += (cols[best].length > 1 ? gap : 0) + Math.max(1, height);
+  }
+
+  return cols;
+}
 
 /**
  * Full-bleed room page shell built on Bubble's popup container (Option A):
@@ -195,10 +248,51 @@ export function roomPageGridStyles(): string {
     "  --row-gap: 16px;",
     "  --column-gap: 16px;",
     "  width: 100%;",
-    "  max-width: 1200px;",
+    "  max-width: var(--area-card-page-max-width, 1480px);",
     "  margin: 0 auto;",
     "  align-items: start;",
     "  box-sizing: border-box;",
+    "}",
+    `.bubble-pop-up-container > .${BUBBLE_CARDS_GRID}[data-room-columns] {`,
+    "  display: flex;",
+    "  flex-direction: column;",
+    "  align-items: stretch;",
+    `  gap: ${ROOM_PAGE_GAP}px;`,
+    "}",
+    `.bubble-pop-up-container > .${BUBBLE_CARDS_GRID}[data-room-columns] > .card {`,
+    "  width: 100%;",
+    "  min-width: 0;",
+    "  box-sizing: border-box;",
+    "}",
+    `.${PAGE_COLUMNS_CLASS} {`,
+    "  display: flex;",
+    "  flex-direction: row;",
+    "  align-items: flex-start;",
+    "  justify-content: center;",
+    `  gap: ${ROOM_PAGE_GAP}px;`,
+    "  width: 100%;",
+    "  box-sizing: border-box;",
+    "}",
+    `.${PAGE_COLUMN_CLASS} {`,
+    "  display: flex;",
+    "  flex-direction: column;",
+    `  gap: ${ROOM_PAGE_GAP}px;`,
+    "  flex: 1 1 0;",
+    "  min-width: 0;",
+    "  box-sizing: border-box;",
+    "}",
+    `.${PAGE_COLUMN_CLASS} > .card {`,
+    "  position: relative;",
+    "  width: 100%;",
+    "  min-width: 0;",
+    "  border-radius: var(--ha-card-border-radius, var(--ha-border-radius-lg));",
+    "  box-sizing: border-box;",
+    "}",
+    `.${PAGE_COLUMN_CLASS} > .card:has(> *) {`,
+    "  display: block;",
+    "}",
+    `.${PAGE_COLUMN_CLASS} > .card:has(> *[hidden]) {`,
+    "  display: none;",
     "}",
     `@media (max-width: ${ROOM_PAGE_WIDE_BREAKPOINT - 1}px) {`,
     `  .bubble-pop-up-container > .${BUBBLE_CARDS_GRID} > .card {`,
@@ -257,15 +351,379 @@ export function roomPageGridStyles(): string {
     "}",
     ".bubble-pop-up-container > .area-card-section-add-row {",
     "  width: 100%;",
-    "  max-width: 1200px;",
+    "  max-width: var(--area-card-page-max-width, 1480px);",
     "  margin: 12px auto 24px;",
     "  padding: 0 2px;",
+    "  justify-content: center;",
     "}",
   ].join("\n");
 }
 
-/** Inject the room-page responsive grid & section-card styles into the popup shadow root. */
-export function syncRoomPageLayout(root: ParentNode): void {
+interface RoomColumnsState {
+  cardOrder: WeakMap<Element, number>;
+  nextOrder: number;
+  cardSetKey: string;
+  maxCols: number;
+  openedAt: number;
+  packedHeights: WeakMap<Element, { height: number; measured: boolean }>;
+  assignments: WeakMap<Element, number>;
+  observedContainer?: Element;
+  containerObserver?: ResizeObserver;
+  cardObserver?: ResizeObserver;
+  observedCards: Set<Element>;
+  rafId: number | null;
+}
+
+const roomColumnsStates = new WeakMap<HTMLElement, RoomColumnsState>();
+
+function sectionCardMeta(cell: Element): {
+  isSection: boolean;
+  section: string;
+  fullWidth: boolean;
+  multiCamera: boolean;
+  estimatedRows: number;
+} {
+  const sectionEl = cell.querySelector("area-card-section-card, area-card-local-section-card") as
+    | (HTMLElement & { getCardSize?: () => number })
+    | null;
+  const huiCard = cell.querySelector(":scope > hui-card") as
+    | (Element & { config?: Record<string, unknown> })
+    | null;
+  const cfg = huiCard?.config;
+  const cfgType = typeof cfg?.type === "string" ? cfg.type : "";
+  const isSection =
+    Boolean(sectionEl) ||
+    cfgType === SECTION_CARD_TYPE ||
+    cfgType === "custom:area-card-local-section-card";
+  const section =
+    sectionEl?.dataset?.section ||
+    (typeof cfg?.section === "string" ? cfg.section : "");
+  const cfgCols =
+    cfg?.grid_options && typeof cfg.grid_options === "object"
+      ? (cfg.grid_options as { columns?: unknown }).columns
+      : undefined;
+  const fullWidth =
+    sectionEl?.dataset?.fullWidth === "1" ||
+    (typeof cfgCols === "number" && cfgCols >= 12) ||
+    cell.classList.contains("full-width");
+  const cardCount = Array.isArray(cfg?.cards)
+    ? cfg.cards.length
+    : sectionEl?.querySelectorAll(`.${SECTION_GRID_CLASS} > .card`).length ?? 0;
+  const multiCamera =
+    sectionEl?.dataset?.multiCamera === "1" || (section === "cameras" && cardCount > 1);
+  const estimatedRows =
+    typeof sectionEl?.getCardSize === "function"
+      ? sectionEl.getCardSize()
+      : Math.max(1, cardCount + 1);
+  return { isSection, section, fullWidth, multiCamera, estimatedRows };
+}
+
+function measureCardHeight(cell: Element, estimatedRows: number): { height: number; measured: boolean } {
+  if (typeof cell.getBoundingClientRect === "function") {
+    const h = Math.round(cell.getBoundingClientRect().height);
+    if (h >= 40) return { height: h, measured: true };
+  }
+  return { height: Math.max(1, estimatedRows) * 64 + 56, measured: false };
+}
+
+function resolvePageWidth(root: ParentNode, grid: HTMLElement, explicit?: number): number {
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) return explicit;
+  const container = root.querySelector(".bubble-pop-up-container") as HTMLElement | null;
+  if (container) {
+    if (typeof container.getBoundingClientRect === "function") {
+      const w = Math.round(container.getBoundingClientRect().width);
+      if (w > 0) return w;
+    }
+    if (container.clientWidth > 0) return container.clientWidth;
+  }
+  if (grid.parentElement && grid.parentElement.clientWidth > 0) return grid.parentElement.clientWidth;
+  if (typeof window !== "undefined" && Number.isFinite(window.innerWidth) && window.innerWidth > 0) {
+    return window.innerWidth;
+  }
+  return 1200;
+}
+
+function setChildOrder(parent: Element, desired: readonly Element[]): void {
+  for (let i = 0; i < desired.length; i += 1) {
+    const node = desired[i];
+    const current = parent.children[i] ?? null;
+    if (current !== node) parent.insertBefore(node, current);
+  }
+  while (parent.children.length > desired.length) {
+    const last = parent.children[parent.children.length - 1];
+    if (last) last.remove();
+    else break;
+  }
+}
+
+function scheduleRelayout(root: ParentNode, state: RoomColumnsState): void {
+  if (state.rafId !== null) return;
+  const run = () => {
+    state.rafId = null;
+    syncRoomPageLayout(root);
+  };
+  if (typeof requestAnimationFrame === "function") {
+    state.rafId = requestAnimationFrame(run);
+  } else {
+    run();
+  }
+}
+
+function syncRoomPageColumns(
+  root: ParentNode,
+  options?: { resetHydration?: boolean; containerWidth?: number },
+): void {
+  const grid = root.querySelector(`.${BUBBLE_CARDS_GRID}`);
+  if (!(grid instanceof HTMLElement)) return;
+
+  let state = roomColumnsStates.get(grid);
+  if (!state) {
+    state = {
+      cardOrder: new WeakMap(),
+      nextOrder: 0,
+      cardSetKey: "",
+      maxCols: 0,
+      openedAt: Date.now(),
+      packedHeights: new WeakMap(),
+      assignments: new WeakMap(),
+      observedCards: new Set(),
+      rafId: null,
+    };
+    roomColumnsStates.set(grid, state);
+  }
+  if (options?.resetHydration) {
+    state.openedAt = Date.now();
+  }
+
+  // Collect edit-mode sections (top full-width panels) and all `.card` wrappers.
+  const editSections: Element[] = [];
+  const existingGroups: HTMLElement[] = [];
+  const rawCards: Element[] = [];
+
+  for (const child of [...grid.children]) {
+    if (child.classList.contains(PAGE_COLUMNS_CLASS)) {
+      if (child instanceof HTMLElement) existingGroups.push(child);
+      for (const col of [...child.children]) {
+        if (!col.classList.contains(PAGE_COLUMN_CLASS)) continue;
+        for (const card of [...col.children]) {
+          if (card.classList.contains("card")) rawCards.push(card);
+        }
+      }
+      continue;
+    }
+    if (child.classList.contains("card")) {
+      rawCards.push(child);
+      continue;
+    }
+    editSections.push(child);
+  }
+
+  if (rawCards.length === 0) return;
+
+  const entries = rawCards.map((card) => {
+    let order = state.cardOrder.get(card);
+    if (order === undefined) {
+      order = state.nextOrder++;
+      state.cardOrder.set(card, order);
+    }
+    const meta = sectionCardMeta(card);
+    return { card, order, meta };
+  });
+
+  // Leave legacy flat Bubble grids (no section cards) untouched.
+  if (entries.every((e) => !e.meta.isSection)) return;
+
+  entries.sort((a, b) => a.order - b.order);
+
+  // Split into full-width bands and consecutive column-card groups.
+  type Segment =
+    | { kind: "full"; card: Element; multiCamera: boolean }
+    | { kind: "columns"; items: typeof entries };
+  const segments: Segment[] = [];
+  for (const entry of entries) {
+    if (entry.meta.fullWidth) {
+      segments.push({ kind: "full", card: entry.card, multiCamera: entry.meta.multiCamera });
+    } else {
+      const prev = segments[segments.length - 1];
+      if (prev && prev.kind === "columns") prev.items.push(entry);
+      else segments.push({ kind: "columns", items: [entry] });
+    }
+  }
+
+  const width = resolvePageWidth(root, grid, options?.containerWidth);
+  const maxCols = roomPageColumnCount(width);
+  const cardSetKey = entries
+    .map((e) => `${e.order}:${e.meta.section}:${e.meta.fullWidth ? 1 : 0}`)
+    .join("|");
+
+  const now = Date.now();
+  const inHydrationWindow = now - state.openedAt <= HYDRATION_SETTLE_MS;
+  let needsRepack = state.cardSetKey !== cardSetKey || state.maxCols !== maxCols;
+
+  const currentMeasurements = new Map<Element, { height: number; measured: boolean }>();
+  for (const seg of segments) {
+    if (seg.kind !== "columns") continue;
+    for (const entry of seg.items) {
+      const m = measureCardHeight(entry.card, entry.meta.estimatedRows);
+      currentMeasurements.set(entry.card, m);
+      if (!needsRepack) {
+        const prev = state.packedHeights.get(entry.card);
+        if (!prev) {
+          needsRepack = true;
+        } else if (!prev.measured && m.measured) {
+          needsRepack = true;
+        } else if (inHydrationWindow && m.measured && Math.abs(m.height - prev.height) >= 24) {
+          needsRepack = true;
+        }
+      }
+    }
+  }
+
+  if (state.cardSetKey !== cardSetKey) {
+    state.openedAt = now;
+  }
+
+  const desiredTopChildren: Element[] = [...editSections];
+  let groupCursor = 0;
+  let effectiveMaxCols = 1;
+  let hasMultiCamera = false;
+
+  for (const seg of segments) {
+    if (seg.kind === "full") {
+      if (seg.multiCamera) hasMultiCamera = true;
+      desiredTopChildren.push(seg.card);
+      continue;
+    }
+
+    const activeCols = Math.min(maxCols, seg.items.length);
+    if (activeCols > effectiveMaxCols) effectiveMaxCols = activeCols;
+
+    let columns: Element[][];
+    if (needsRepack || activeCols <= 1) {
+      columns = packCardsIntoColumns(
+        seg.items.map((e) => ({
+          item: e.card,
+          height: currentMeasurements.get(e.card)?.height ?? 120,
+        })),
+        activeCols,
+        ROOM_PAGE_GAP,
+      );
+      for (let colIdx = 0; colIdx < columns.length; colIdx += 1) {
+        for (const card of columns[colIdx]) {
+          state.assignments.set(card, colIdx);
+          const m = currentMeasurements.get(card);
+          if (m) state.packedHeights.set(card, m);
+        }
+      }
+    } else {
+      columns = Array.from({ length: activeCols }, () => []);
+      for (const entry of seg.items) {
+        const assigned = state.assignments.get(entry.card) ?? 0;
+        const idx = Math.max(0, Math.min(activeCols - 1, assigned));
+        columns[idx].push(entry.card);
+      }
+    }
+
+    const groupEl = existingGroups[groupCursor++] ?? document.createElement("div");
+    if (!groupEl.classList.contains(PAGE_COLUMNS_CLASS)) groupEl.className = PAGE_COLUMNS_CLASS;
+    if (groupEl.dataset.columns !== String(columns.length)) {
+      groupEl.dataset.columns = String(columns.length);
+    }
+
+    const existingCols = [...groupEl.children].filter(
+      (c): c is HTMLElement => c instanceof HTMLElement && c.classList.contains(PAGE_COLUMN_CLASS),
+    );
+    const desiredCols: HTMLElement[] = [];
+    for (let colIdx = 0; colIdx < columns.length; colIdx += 1) {
+      const colEl = existingCols[colIdx] ?? document.createElement("div");
+      if (!colEl.classList.contains(PAGE_COLUMN_CLASS)) colEl.className = PAGE_COLUMN_CLASS;
+      setChildOrder(colEl, columns[colIdx]);
+      desiredCols.push(colEl);
+    }
+    setChildOrder(groupEl, desiredCols);
+    desiredTopChildren.push(groupEl);
+  }
+
+  setChildOrder(grid, desiredTopChildren);
+
+  state.cardSetKey = cardSetKey;
+  state.maxCols = maxCols;
+
+  const pageCols = hasMultiCamera ? Math.max(effectiveMaxCols, Math.min(maxCols, 2)) : effectiveMaxCols;
+  if (grid.dataset.roomColumns !== String(pageCols)) {
+    grid.dataset.roomColumns = String(pageCols);
+  }
+  const maxWidthPx = `${roomPageMaxWidth(pageCols)}px`;
+  const popUpContainer = root.querySelector(".bubble-pop-up-container");
+  const varTarget = popUpContainer instanceof HTMLElement ? popUpContainer : grid;
+  const prevVar =
+    typeof varTarget.style.getPropertyValue === "function"
+      ? varTarget.style.getPropertyValue("--area-card-page-max-width")
+      : (varTarget.style as unknown as Record<string, string>)["--area-card-page-max-width"];
+  if (prevVar !== maxWidthPx) {
+    varTarget.style.setProperty("--area-card-page-max-width", maxWidthPx);
+  }
+
+  // Watch container width for breakpoint transitions and cards for initial hydration settling.
+  if (typeof ResizeObserver === "function") {
+    const targetContainer =
+      popUpContainer instanceof HTMLElement ? popUpContainer : grid.parentElement;
+    if (targetContainer && state.observedContainer !== targetContainer) {
+      state.containerObserver?.disconnect();
+      const capturedState = state;
+      state.containerObserver = new ResizeObserver(() => {
+        const nextWidth = resolvePageWidth(root, grid);
+        if (roomPageColumnCount(nextWidth) !== capturedState.maxCols) {
+          scheduleRelayout(root, capturedState);
+        }
+      });
+      state.containerObserver.observe(targetContainer);
+      state.observedContainer = targetContainer;
+    }
+
+    if (!state.cardObserver) {
+      const capturedState = state;
+      state.cardObserver = new ResizeObserver(() => {
+        const elapsed = Date.now() - capturedState.openedAt;
+        if (elapsed <= HYDRATION_SETTLE_MS) {
+          scheduleRelayout(root, capturedState);
+          return;
+        }
+        for (const card of capturedState.observedCards) {
+          const prev = capturedState.packedHeights.get(card);
+          if (prev && !prev.measured) {
+            scheduleRelayout(root, capturedState);
+            return;
+          }
+        }
+      });
+    }
+
+    const currentColumnCards = new Set<Element>();
+    for (const seg of segments) {
+      if (seg.kind !== "columns") continue;
+      for (const entry of seg.items) {
+        currentColumnCards.add(entry.card);
+        if (!state.observedCards.has(entry.card)) {
+          state.cardObserver.observe(entry.card);
+          state.observedCards.add(entry.card);
+        }
+      }
+    }
+    for (const prevCard of [...state.observedCards]) {
+      if (!currentColumnCards.has(prevCard)) {
+        state.cardObserver.unobserve(prevCard);
+        state.observedCards.delete(prevCard);
+      }
+    }
+  }
+}
+
+/** Inject the room-page responsive column styles and pack section cards into centered columns. */
+export function syncRoomPageLayout(
+  root: ParentNode,
+  options?: { resetHydration?: boolean; containerWidth?: number },
+): void {
   const host = root as ParentNode & {
     querySelector?: (selector: string) => Element | null;
     append?: (node: Node) => void;
@@ -276,13 +734,14 @@ export function syncRoomPageLayout(root: ParentNode): void {
   const css = roomPageGridStyles();
   if (existing) {
     if (existing.textContent !== css) existing.textContent = css;
-    return;
+  } else {
+    const style = document.createElement("style");
+    style.id = ROOM_PAGE_STYLE_ID;
+    style.textContent = css;
+    if (typeof host.append === "function") host.append(style);
+    else host.appendChild?.(style);
   }
-  const style = document.createElement("style");
-  style.id = ROOM_PAGE_STYLE_ID;
-  style.textContent = css;
-  if (typeof host.append === "function") host.append(style);
-  else host.appendChild?.(style);
+  syncRoomPageColumns(root, options);
 }
 
 /**
@@ -595,7 +1054,11 @@ function syncSingleHuiCard(card: Element): void {
  */
 export function syncPopupCardGridLayout(root: ParentNode): void {
   if (typeof root.querySelectorAll !== "function") return;
-  for (const card of root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card > hui-card`)) {
+  const cards = [...root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card > hui-card`)];
+  if (typeof root.querySelector === "function" && root.querySelector(`.${PAGE_COLUMN_CLASS}`)) {
+    cards.push(...root.querySelectorAll(`.${PAGE_COLUMN_CLASS} > .card > hui-card`));
+  }
+  for (const card of cards) {
     syncSingleHuiCard(card);
     const child = card.firstElementChild;
     if (child && typeof child.querySelectorAll === "function") {

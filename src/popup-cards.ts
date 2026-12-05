@@ -121,11 +121,15 @@ export const POPUP_SECTION_ORDER = [
 
 export type PopupSectionId = (typeof POPUP_SECTION_ORDER)[number];
 
-/** Full-width (12-col) room-page cards; all other sections sit in the responsive 2-col grid (6-col wide, 12-col narrow). */
-const FULL_WIDTH_PAGE_SECTIONS: ReadonlySet<PopupSectionId> = new Set(["status", "cameras"]);
-
-export function sectionCardColumns(id: PopupSectionId): 6 | 12 {
-  return FULL_WIDTH_PAGE_SECTIONS.has(id) ? 12 : 6;
+/**
+ * Full-width (12-col) room-page bands: `status` is always a full-width top strip,
+ * and `cameras` spans full width when showing multiple cameras side-by-side.
+ * Single-camera and all other sections flow into the responsive column layout.
+ */
+export function sectionCardColumns(id: PopupSectionId, itemCount?: number): 6 | 12 {
+  if (id === "status") return 12;
+  if (id === "cameras") return itemCount === undefined || itemCount > 1 ? 12 : 6;
+  return 6;
 }
 
 /** Room page cards: each non-empty section becomes its own card on the page in `POPUP_SECTION_ORDER`. */
@@ -149,7 +153,7 @@ export function buildRoomPageCards(
       icon: heading.icon,
       color: heading.color,
       cards: body,
-      grid_options: { columns: sectionCardColumns(id) },
+      grid_options: { columns: sectionCardColumns(id, body.length) },
     });
   }
   return cards;

@@ -1112,9 +1112,9 @@ class AreaCard extends HTMLElement {
     this.applyingAreaEdit = true;
     this.editObserver?.disconnect();
     try {
-      syncRoomPageLayout(root);
       const popup = root.querySelector(".bubble-pop-up");
       const opened = Boolean(popup?.classList.contains("is-popup-opened"));
+      syncRoomPageLayout(root, { resetHydration: opened && !this.pageWasOpen });
       if (popup) {
         syncRoomPageSemantics(popup, { roomName: this.roomName, opened });
       }

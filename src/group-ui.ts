@@ -1,6 +1,6 @@
 import type { GroupSuggestion } from "./group-suggestions";
 import { pinEntityId } from "./pinned-entities";
-import { BUBBLE_CARDS_GRID, nestedSectionCells, SECTION_GRID_CLASS, SECTION_HEADER_CLASS } from "./tags";
+import { BUBBLE_CARDS_GRID, nestedSectionCells, popupTopCells, SECTION_GRID_CLASS, SECTION_HEADER_CLASS } from "./tags";
 
 const GROUP_STYLE_ID = "area-card-group-suggest-style";
 const SECTION_TITLE_SELECTOR = "area-card-section-title, area-card-local-section-title";
@@ -562,7 +562,7 @@ export function syncGroupSuggestions(root: ParentNode, options: SyncGroupSuggest
   const activeSession = options.disabled ? null : options.session;
   const activeCandidates = activeSession ? new Set(activeSession.suggestion.candidateIds) : null;
 
-  for (const cell of root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card`)) {
+  for (const cell of popupTopCells(root)) {
     const sectionId = sectionIdOfTitleCell(cell);
     const nestedRows = nestedSectionCells(cell);
     if (sectionId) {

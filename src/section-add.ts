@@ -1,7 +1,7 @@
 import { navigateHomeAssistant } from "./automation-edit";
 import { sectionColor, sectionIcon, type RollupId } from "./rollups";
 import type { AreaSections } from "./sections";
-import { BUBBLE_CARDS_GRID } from "./tags";
+import { BUBBLE_CARDS_GRID, popupTopCells } from "./tags";
 
 const STYLE_ID = "area-card-section-add-style";
 const LINK_CLASS = "area-card-section-add";
@@ -150,7 +150,7 @@ export function syncSectionAddActions(root: ParentNode, options: SyncSectionAddA
 
   const emptySet = new Set(options.disabled ? [] : options.emptySections);
 
-  for (const cell of root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card`)) {
+  for (const cell of popupTopCells(root)) {
     const sectionId = sectionIdOfTitleCell(cell);
     if (!sectionId || !isCreatableSection(sectionId)) {
       removeHeadingLinks(cell);

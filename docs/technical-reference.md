@@ -114,10 +114,10 @@ Separators:
 
 The collapsed button and the room page are the same card. Tapping the button or a visible dot navigates to `#area-<area_id>` and opens a full-bleed room page (`position: fixed; inset: 0`, covering Home Assistant's app chrome with its own scroll container and `role="region"` semantics; browser-back and deep links work via the `#area-<area_id>` hash).
 
-Each non-empty section renders as its own card (`custom:area-card-section-card`) in a responsive grid centered up to `1200px` wide (1 column below `840px`, 2 columns at `840px` and above), preserving the section order (`status`, `climate`, `lights`, `media`, `cameras`, `switches`, `occupancy`, `openings`, `satellites`, `sensors`, `locks`, `alarms`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`):
+Each non-empty section renders as its own card (`custom:area-card-section-card`) in a centered, responsive column layout (1 column below `840px`, 2 columns at `840px–1239px`, and 3 columns at `1240px` and above; capped to the number of cards so sparse rooms remain centered), packing cards shortest-column-first from `POPUP_SECTION_ORDER` (`status`, `climate`, `lights`, `media`, `cameras`, `switches`, `occupancy`, `openings`, `satellites`, `sensors`, `locks`, `alarms`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`) so tall cards naturally sit beside multiple stacked short cards without row-height dead space:
 
-- **Full-width cards (12 columns)**: `status` (summary strip across the top of the page) and `cameras` (2 cameras side-by-side on wide viewports when multiple cameras are present).
-- **2-column cards (6 columns on wide viewports, full width on narrow viewports)**: all other sections. **Switches** and **Entries** (`openings`) remain separate cards.
+- **Full-width bands (12 columns)**: `status` (summary strip across the top of the page) and multi-camera `cameras` (2 cameras side-by-side on wide viewports when multiple cameras are present).
+- **Column cards**: single-camera `cameras` and all other sections flow into the centered 1/2/3-column masonry stack. **Switches** and **Entries** (`openings`) remain separate cards.
 - Inside each section card, half-width row pairing (`pairHalfWidthCards` and `grid_options.columns: 6`) continues to place two compact rows side-by-side in a 12-column inner grid.
 - Empty sections stay off the room page, except empty creatable sections (`scenes`, `scripts`, `helpers`, `automations`), which collapse into a bottom **Add** chip row (see Section Create Actions).
 

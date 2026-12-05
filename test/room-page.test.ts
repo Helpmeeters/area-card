@@ -16,7 +16,15 @@ import {
   POPUP_SECTION_ORDER,
   sectionCardColumns,
 } from "../src/popup-cards";
-import { roomPageGridStyles, syncRoomPageLayout } from "../src/popup-chrome";
+import {
+  packCardsIntoColumns,
+  ROOM_PAGE_THREE_COL_BREAKPOINT,
+  ROOM_PAGE_WIDE_BREAKPOINT,
+  roomPageColumnCount,
+  roomPageGridStyles,
+  roomPageMaxWidth,
+  syncRoomPageLayout,
+} from "../src/popup-chrome";
 import { isPopupDragActive, setSortableFactoryForTest, syncSectionDragOrder } from "../src/popup-edit";
 import { withoutSections, type RollupId } from "../src/rollups";
 import { emptyCreatableSections, syncSectionAddActions } from "../src/section-add";
@@ -77,9 +85,11 @@ describe("room page config and section card layout", () => {
     assert.equal(pageCards[openingsIdx].title, "Entries");
   });
 
-  it("assigns full-width (12 cols) to status and cameras and 2-col (6 cols) to all other section cards", () => {
+  it("assigns full-width (12 cols) to status and multi-camera cards, and column width (6 cols) to single-camera and other section cards", () => {
     assert.equal(sectionCardColumns("status"), 12);
     assert.equal(sectionCardColumns("cameras"), 12);
+    assert.equal(sectionCardColumns("cameras", 2), 12);
+    assert.equal(sectionCardColumns("cameras", 1), 6);
     for (const id of POPUP_SECTION_ORDER) {
       if (id === "status" || id === "cameras") continue;
       assert.equal(sectionCardColumns(id), 6, `expected ${id} to be 6 columns`);
@@ -91,8 +101,68 @@ describe("room page config and section card layout", () => {
     });
     for (const card of pageCards) {
       const id = card.section as (typeof POPUP_SECTION_ORDER)[number];
-      assert.deepEqual(card.grid_options, { columns: sectionCardColumns(id) });
+      const count = Array.isArray(card.cards) ? card.cards.length : undefined;
+      assert.deepEqual(card.grid_options, { columns: sectionCardColumns(id, count) });
     }
+  });
+
+  it("picks 1, 2, or 3 room-page columns by container width and centers max-width per active column count", () => {
+    assert.equal(roomPageColumnCount(390), 1);
+    assert.equal(roomPageColumnCount(ROOM_PAGE_WIDE_BREAKPOINT - 1), 1);
+    assert.equal(roomPageColumnCount(ROOM_PAGE_WIDE_BREAKPOINT), 2);
+    assert.equal(roomPageColumnCount(ROOM_PAGE_THREE_COL_BREAKPOINT - 1), 2);
+    assert.equal(roomPageColumnCount(ROOM_PAGE_THREE_COL_BREAKPOINT), 3);
+    assert.equal(roomPageColumnCount(1920), 3);
+
+    assert.ok(roomPageMaxWidth(1) < roomPageMaxWidth(2));
+    assert.ok(roomPageMaxWidth(2) < roomPageMaxWidth(3));
+  });
+
+  it("packs short cards into columns beside a tall card using shortest-column-first ordering", () => {
+    // One tall card (600px) alongside four short cards (120px each) in 2 columns:
+    // all four short cards stack in column 2 instead of pairing row-by-row.
+    const twoCol = packCardsIntoColumns(
+      [
+        { item: "lights", height: 600 },
+        { item: "media", height: 120 },
+        { item: "switches", height: 120 },
+        { item: "openings", height: 120 },
+        { item: "alarms", height: 120 },
+      ],
+      2,
+      16,
+    );
+    assert.deepEqual(twoCol, [["lights"], ["media", "switches", "openings", "alarms"]]);
+
+    // 3 columns: distributes across 3 balanced columns.
+    const threeCol = packCardsIntoColumns(
+      [
+        { item: "lights", height: 124 },
+        { item: "media", height: 166 },
+        { item: "openings", height: 124 },
+        { item: "satellites", height: 372 },
+        { item: "sensors", height: 402 },
+        { item: "alarms", height: 122 },
+      ],
+      3,
+      16,
+    );
+    assert.deepEqual(threeCol, [
+      ["lights", "satellites"],
+      ["media", "alarms"],
+      ["openings", "sensors"],
+    ]);
+
+    // Sparse room on a 3-column screen caps columns to item count so cards stay centered.
+    const sparse = packCardsIntoColumns(
+      [
+        { item: "lights", height: 120 },
+        { item: "sensors", height: 180 },
+      ],
+      3,
+      16,
+    );
+    assert.deepEqual(sparse, [["lights"], ["sensors"]]);
   });
 
   it("omits empty sections and applies hide_sections to cards, status chips, and empty add chips", () => {
@@ -587,6 +657,60 @@ describe("room page DOM integrations inside section cards", () => {
     assert.equal(lights.rowCells[0].dataset.groupChecked, "1");
     assert.equal(lights.rowCells[1].dataset.groupSelectable, "1");
     assert.equal(lights.rowCells[1].dataset.groupChecked, "0");
+  });
+
+  it("packs section cards into 1, 2, or 3 centered columns while keeping status and edit sections full-width", () => {
+    const root = new RoomFakeEl("div", "shadow-root");
+    const popUpContainer = new RoomFakeEl("div", "bubble-pop-up-container");
+    const outerGrid = new RoomFakeEl("div", BUBBLE_CARDS_GRID);
+
+    const status = buildSectionCardDom("status", [{ type: "custom:area-card-mushroom-chips-card", chips: [] }]);
+    (status.outerCell.querySelector("area-card-section-card") as RoomFakeEl).dataset.fullWidth = "1";
+    const lights = buildSectionCardDom("lights", [
+      { type: "custom:area-card-mushroom-light-card", entity: "light.a" },
+      { type: "custom:area-card-mushroom-light-card", entity: "light.b" },
+      { type: "custom:area-card-mushroom-light-card", entity: "light.c" },
+      { type: "custom:area-card-mushroom-light-card", entity: "light.d" },
+    ]);
+    const media = buildSectionCardDom("media", [{ type: "custom:area-card-mushroom-media-player-card", entity: "media_player.tv" }]);
+    const openings = buildSectionCardDom("openings", [{ type: "custom:area-card-mushroom-entity-card", entity: "binary_sensor.door" }]);
+    const alarms = buildSectionCardDom("alarms", [{ type: "custom:area-card-mushroom-entity-card", entity: "alarm_control_panel.home" }]);
+
+    const editPanel = new RoomFakeEl("div", "area-card-bg-section");
+    outerGrid.append(editPanel, status.outerCell, lights.outerCell, media.outerCell, openings.outerCell, alarms.outerCell);
+    popUpContainer.append(outerGrid);
+    root.append(popUpContainer);
+
+    // 3-column wide viewport: edit panel & status stay direct full-width children; 4 cards pack into 3 columns.
+    syncRoomPageLayout(root as unknown as ParentNode, { containerWidth: 1440 });
+    assert.equal(outerGrid.children[0], editPanel);
+    assert.equal(outerGrid.children[1], status.outerCell);
+    const group3 = outerGrid.children[2];
+    assert.ok(group3.classList.contains("area-card-page-columns"));
+    assert.equal(group3.dataset.columns, "3");
+    assert.equal(group3.children.length, 3);
+    assert.equal(outerGrid.dataset.roomColumns, "3");
+    assert.equal(popUpContainer.style["--area-card-page-max-width"], "1480px");
+
+    // 2-column medium viewport: taller lights card pairs with multiple shorter cards in column 2.
+    syncRoomPageLayout(root as unknown as ParentNode, { containerWidth: 1000 });
+    assert.equal(group3.dataset.columns, "2");
+    assert.equal(group3.children.length, 2);
+    assert.equal(outerGrid.dataset.roomColumns, "2");
+    assert.equal(popUpContainer.style["--area-card-page-max-width"], "1136px");
+    assert.equal(group3.children[0].children.includes(lights.outerCell), true);
+    assert.ok(group3.children[1].children.length >= 2);
+
+    // 1-column narrow viewport: all 4 column cards stack in a single column in canonical order.
+    syncRoomPageLayout(root as unknown as ParentNode, { containerWidth: 500 });
+    assert.equal(group3.dataset.columns, "1");
+    assert.equal(group3.children.length, 1);
+    assert.deepEqual(group3.children[0].children, [
+      lights.outerCell,
+      media.outerCell,
+      openings.outerCell,
+      alarms.outerCell,
+    ]);
   });
 
   it("attaches per-section Sortable drag ordering inside section cards and tracks active drag state", () => {
