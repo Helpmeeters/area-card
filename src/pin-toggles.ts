@@ -1,6 +1,6 @@
 import { pinEntityId, pinModeChoices, type PinMode } from "./pinned-entities";
 import { pinSwitchStyles } from "./popup-chrome";
-import { BUBBLE_CARDS_GRID } from "./tags";
+import { popupRowCells } from "./tags";
 
 const PIN_STYLE_ID = "area-card-pin-switch-style";
 
@@ -363,7 +363,7 @@ export function syncPinToggles(
   },
 ): void {
   ensurePinStyles(root);
-  for (const cell of root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card`)) {
+  for (const cell of popupRowCells(root)) {
     const entityId = options.editing ? pinEntityId(rowConfig(cell)) : null;
     if (!options.editing || !entityId) {
       removeSwitches(cell);

@@ -5,19 +5,28 @@ import { buildPopupConfig } from "../src/popup-cards";
 import {
   areaEditButtonLabel,
   areaEditTooltipText,
+  backButtonLabel,
+  backButtonTooltipText,
   closeButtonTooltipText,
   pinEditButtonLabel,
   pinEditTooltipText,
   syncAreaEditButton,
+  syncBackButton,
   syncCloseButtonTooltip,
   syncPinEditButton,
 } from "../src/header-tooltips";
 import {
   areaSettingsPath,
+  closeRoomPage,
   ensureHeaderButtons,
+  ensurePageBackButton,
   insertAreaEditButton,
   pinSwitchStyles,
+  ROOM_PAGE_WIDE_BREAKPOINT,
+  roomPageGridStyles,
   syncPopupCardGridLayout,
+  syncRoomPagePresencePill,
+  syncRoomPageSemantics,
 } from "../src/popup-chrome";
 import { emptySections } from "../src/sections";
 
@@ -286,6 +295,75 @@ describe("popup chrome", () => {
     syncPopupCardGridLayout(root);
     assert.deepEqual(events, ["thermostat:card-updated:false", "thermostat:card-updated:false"]);
   });
+
+  it("styles the popup container as a full-bleed room page with responsive 1/2-col section grid", () => {
+    const styles = String(buildPopupConfig("kitchen", "Kitchen", "mdi:pot-steam", emptySections()).styles);
+    assert.match(styles, /\.bubble-pop-up:not\(\.editor\)\s*\{[^}]*position:\s*fixed !important/);
+    assert.match(styles, /inset:\s*0 !important/);
+    assert.match(styles, /width:\s*100vw !important/);
+    assert.match(styles, /height:\s*100dvh !important/);
+    assert.match(styles, /border-radius:\s*0 !important/);
+    assert.match(styles, /overflow-y:\s*auto !important/);
+    assert.match(styles, /\.bubble-header-container::before\s*\{[^}]*display:\s*none !important/);
+
+    const gridStyles = roomPageGridStyles();
+    assert.match(gridStyles, new RegExp(`@media \\(max-width: ${ROOM_PAGE_WIDE_BREAKPOINT - 1}px\\)`));
+    assert.match(gridStyles, /\.area-card-section-surface\s*\{/);
+    assert.match(gridStyles, /\.area-card-section-grid\s*\{[^}]*repeat\(12,\s*minmax\(0,\s*1fr\)\)/);
+  });
+
+  it("places the page back button at the leading edge of the header container idempotently", () => {
+    const header = fakeNode("bubble-header");
+    const actions = fakeNode("bubble-header-actions");
+    const back = fakeNode("area-card-page-back");
+    const children: FakeHeaderNode[] = [header, actions];
+    let insertCount = 0;
+    const container = {
+      get firstElementChild() {
+        return children[0] ?? null;
+      },
+      insertBefore(node: FakeHeaderNode, ref: FakeHeaderNode | null) {
+        insertCount += 1;
+        const existing = children.indexOf(node);
+        if (existing !== -1) children.splice(existing, 1);
+        const index = ref ? children.indexOf(ref) : children.length;
+        children.splice(index === -1 ? children.length : index, 0, node);
+      },
+    };
+    ensurePageBackButton(container as unknown as Element, back as unknown as HTMLElement);
+    assert.deepEqual(children, [back, header, actions]);
+    assert.equal(insertCount, 1);
+
+    ensurePageBackButton(container as unknown as Element, back as unknown as HTMLElement);
+    assert.deepEqual(children, [back, header, actions]);
+    assert.equal(insertCount, 1);
+  });
+
+  it("sets region semantics and aria-hidden state on the room page container", () => {
+    const attrs = new Map<string, string>([
+      ["role", "dialog"],
+      ["aria-modal", "true"],
+    ]);
+    const dataset: Record<string, string> = {};
+    const popup = {
+      dataset,
+      getAttribute: (name: string) => attrs.get(name) ?? null,
+      setAttribute: (name: string, value: string) => {
+        attrs.set(name, value);
+      },
+      removeAttribute: (name: string) => {
+        attrs.delete(name);
+      },
+    };
+    syncRoomPageSemantics(popup as unknown as Element, { roomName: "Living Room", opened: true });
+    assert.equal(attrs.get("role"), "region");
+    assert.equal(attrs.get("aria-label"), "Living Room");
+    assert.equal(attrs.get("aria-modal"), undefined);
+    assert.equal(attrs.get("aria-hidden"), "false");
+
+    syncRoomPageSemantics(popup as unknown as Element, { roomName: "Living Room", opened: false });
+    assert.equal(attrs.get("aria-hidden"), "true");
+  });
 });
 
 describe("header action tooltips", () => {
@@ -516,5 +594,143 @@ describe("header action tooltips", () => {
     });
     assert.equal(tip.popoverOpen, false);
     assert.equal(stopped, false);
+  });
+
+  it("wires tooltip and aria-label for the room page back button and closes the page", () => {
+    const back = makeDomNode("button", "bubble-header-action-button area-card-page-back");
+    syncBackButton(back as unknown as HTMLButtonElement);
+    assert.equal(back.getAttribute("aria-label"), backButtonLabel());
+
+    back.dispatch("pointerenter");
+    const tip = body.querySelector("#area-card-dot-tooltip");
+    assert.ok(tip);
+    assert.equal(tip.popoverOpen, true);
+    assert.equal(tip.textContent, backButtonTooltipText());
+    back.dispatch("pointerleave");
+    assert.equal(tip.popoverOpen, false);
+
+    let clicked = 0;
+    const root = {
+      querySelector(selector: string) {
+        if (selector === ".bubble-close-button") {
+          return {
+            click() {
+              clicked += 1;
+            },
+          };
+        }
+        return null;
+      },
+    };
+    closeRoomPage(root as unknown as ParentNode);
+    assert.equal(clicked, 1);
+  });
+
+  it("mirrors and clears the presence pill in the room page header", () => {
+    type PillNode = FakeDomNode & {
+      parentElement: PillNode | null;
+      before(...nodes: PillNode[]): void;
+      after(...nodes: PillNode[]): void;
+      prepend(...nodes: PillNode[]): void;
+      remove(): void;
+    };
+    const makePillNode = (tag = "div", className = ""): PillNode => {
+      const base = makeDomNode(tag, className) as PillNode;
+      base.parentElement = null;
+      const attach = (child: PillNode) => {
+        if (child.parentElement) {
+          child.parentElement.children = child.parentElement.children.filter((c) => c !== child);
+        }
+        child.parentElement = base;
+      };
+      const origAppend = base.append;
+      base.append = (...nodes: PillNode[]) => {
+        for (const n of nodes) attach(n);
+        origAppend(...nodes);
+      };
+      base.prepend = (...nodes: PillNode[]) => {
+        for (let i = nodes.length - 1; i >= 0; i -= 1) {
+          attach(nodes[i]);
+          base.children.unshift(nodes[i]);
+        }
+      };
+      base.before = (...nodes: PillNode[]) => {
+        const p = base.parentElement;
+        if (!p) return;
+        const idx = p.children.indexOf(base);
+        for (const n of nodes) {
+          if (n.parentElement) {
+            n.parentElement.children = n.parentElement.children.filter((c) => c !== n);
+          }
+          n.parentElement = p;
+        }
+        p.children.splice(idx, 0, ...nodes);
+      };
+      base.after = (...nodes: PillNode[]) => {
+        const p = base.parentElement;
+        if (!p) return;
+        const idx = p.children.indexOf(base);
+        for (const n of nodes) {
+          if (n.parentElement) {
+            n.parentElement.children = n.parentElement.children.filter((c) => c !== n);
+          }
+          n.parentElement = p;
+        }
+        p.children.splice(idx + 1, 0, ...nodes);
+      };
+      base.remove = () => {
+        if (!base.parentElement) return;
+        base.parentElement.children = base.parentElement.children.filter((c) => c !== base);
+        base.parentElement = null;
+      };
+      const origQsa = base.querySelectorAll;
+      base.querySelectorAll = (selector: string) => {
+        if (selector.startsWith(":scope > .")) {
+          const cls = selector.slice(":scope > .".length);
+          return base.children.filter((c) => c.className.split(/\s+/).includes(cls));
+        }
+        return origQsa(selector);
+      };
+      Object.defineProperty(base, "classList", {
+        get: () => ({
+          contains: (name: string) => base.className.split(/\s+/).includes(name),
+        }),
+      });
+      return base;
+    };
+
+    const prevCreateElement = document.createElement;
+    (document as unknown as { createElement: (tag: string) => PillNode }).createElement = (tag: string) =>
+      makePillNode(tag);
+    try {
+      const header = makePillNode("div", "bubble-header");
+      const nameContainer = makePillNode("div", "bubble-name-container");
+      const nameEl = makePillNode("div", "bubble-name");
+      nameEl.textContent = "Living Room";
+      nameContainer.append(nameEl);
+      header.append(nameContainer);
+
+      syncRoomPagePresencePill(header as unknown as Element, { text: "Occupied", occupied: true });
+      const pill = header.querySelector(".area-card-presence-pill");
+      assert.ok(pill);
+      assert.equal(pill.dataset.occupied, "1");
+      assert.equal(pill.querySelector(".area-card-presence-text")?.textContent, "Occupied");
+
+      syncRoomPagePresencePill(
+        header as unknown as Element,
+        { text: "Occupied?", occupied: true, icon: "mdi:lightbulb", source: "lights" },
+        { names: ["Andrew"], occupied: true },
+      );
+      assert.equal(pill.dataset.presenceSource, "lights");
+      assert.equal(pill.dataset.hasIdentity, "1");
+      assert.equal(pill.querySelector(".area-card-presence-text")?.textContent, "Andrew");
+      assert.equal(pill.querySelector(".area-card-presence-icon")?.getAttribute("icon"), "mdi:lightbulb");
+
+      syncRoomPagePresencePill(header as unknown as Element, null);
+      assert.equal(header.querySelector(".area-card-presence-pill"), null);
+      assert.equal(nameEl.parentElement, nameContainer);
+    } finally {
+      (document as unknown as { createElement: typeof prevCreateElement }).createElement = prevCreateElement;
+    }
   });
 });

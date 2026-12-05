@@ -1,6 +1,6 @@
 import type { GroupSuggestion } from "./group-suggestions";
 import { pinEntityId } from "./pinned-entities";
-import { BUBBLE_CARDS_GRID } from "./tags";
+import { BUBBLE_CARDS_GRID, nestedSectionCells, SECTION_GRID_CLASS, SECTION_HEADER_CLASS } from "./tags";
 
 const GROUP_STYLE_ID = "area-card-group-suggest-style";
 const SECTION_TITLE_SELECTOR = "area-card-section-title, area-card-local-section-title";
@@ -194,6 +194,7 @@ export function groupSuggestionStyles(): string {
     "  line-height: 16px;",
     "  color: var(--error-color, #db4437);",
     "}",
+    `.${SECTION_GRID_CLASS} > .card[data-group-selectable="1"],`,
     `.${BUBBLE_CARDS_GRID} > .card[data-group-selectable="1"] {`,
     "  display: flex !important;",
     "  align-items: center;",
@@ -202,11 +203,13 @@ export function groupSuggestionStyles(): string {
     "  user-select: none;",
     "  -webkit-user-select: none;",
     "}",
+    `.${SECTION_GRID_CLASS} > .card[data-group-selectable="1"] > :not(.area-card-group-check):not(.area-card-battery-readout),`,
     `.${BUBBLE_CARDS_GRID} > .card[data-group-selectable="1"] > :not(.area-card-group-check):not(.area-card-battery-readout) {`,
     "  flex: 1 1 auto;",
     "  min-width: 0;",
     "  pointer-events: none !important;",
     "}",
+    `.${SECTION_GRID_CLASS} > .card[data-group-selectable="1"][data-group-checked="0"] > :not(.area-card-group-check):not(.area-card-battery-readout),`,
     `.${BUBBLE_CARDS_GRID} > .card[data-group-selectable="1"][data-group-checked="0"] > :not(.area-card-group-check):not(.area-card-battery-readout) {`,
     "  opacity: 0.65;",
     "}",
@@ -479,9 +482,26 @@ function clearRowCheckbox(cell: SelectableCell): void {
   cell.groupCellToggle = undefined;
 }
 
+function sectionHeaderHostOf(cell: Element): Element {
+  if (typeof cell.querySelector === "function") {
+    const direct = cell.querySelector(`.${SECTION_HEADER_CLASS}`);
+    if (direct) return direct;
+  }
+  for (const child of cell.children) {
+    const sr = (child as Element & { shadowRoot?: ParentNode | null }).shadowRoot;
+    const nested = sr?.querySelector?.(`.${SECTION_HEADER_CLASS}`);
+    if (nested) return nested;
+  }
+  return cell;
+}
+
 function clearTitleControls(cell: Element): void {
+  const barHost = sectionHeaderHostOf(cell);
   for (const node of cell.querySelectorAll(".area-card-group-actions")) node.remove();
-  for (const node of cell.querySelectorAll(":scope > .area-card-group-bar")) node.remove();
+  for (const node of barHost.querySelectorAll(":scope > .area-card-group-bar")) node.remove();
+  if (barHost !== cell) {
+    for (const node of cell.querySelectorAll(":scope > .area-card-group-bar")) node.remove();
+  }
   const titleEl = findSectionTitleEl(cell);
   if (titleEl) {
     for (const node of titleEl.querySelectorAll(".area-card-group-actions")) node.remove();
@@ -489,9 +509,46 @@ function clearTitleControls(cell: Element): void {
   }
 }
 
+function syncSelectableRowCell(
+  cell: Element,
+  activeSession: GroupSelectionSession | null,
+  activeCandidates: ReadonlySet<string> | null,
+  options: SyncGroupSuggestionsOptions,
+): void {
+  const entityId = activeSession ? pinEntityId(rowConfig(cell)) : null;
+  if (!activeSession || !activeCandidates || !entityId || !activeCandidates.has(entityId)) {
+    clearRowCheckbox(cell as SelectableCell);
+    return;
+  }
+
+  const selectable = cell as SelectableCell;
+  const checked = activeSession.selected.has(entityId);
+  selectable.dataset.groupSelectable = "1";
+  selectable.dataset.groupChecked = checked ? "1" : "0";
+  selectable.groupCellEntity = entityId;
+  selectable.groupCellToggle = options.onToggleEntity;
+  bindCellToggle(selectable);
+
+  let check = selectable.querySelector(":scope > .area-card-group-check") as CheckHost | null;
+  if (!check) {
+    check = createCheckControl();
+    selectable.insertBefore(check, selectable.firstChild);
+  } else if (check !== selectable.firstElementChild) {
+    selectable.insertBefore(check, selectable.firstChild);
+  }
+  check.groupEntity = entityId;
+  check.onToggle = options.onToggleEntity;
+  const input = check.querySelector(".area-card-group-checkbox") as HTMLInputElement | null;
+  if (input) {
+    input.checked = checked;
+    input.disabled = activeSession.saving;
+    input.setAttribute("aria-label", `Include ${entityId} in group`);
+  }
+}
+
 /**
  * Sync helper-group suggestion links in section titles, inline creation toolbar,
- * and per-row selection checkboxes inside the popup grid.
+ * and per-row selection checkboxes inside the popup / room-page grid.
  */
 export function syncGroupSuggestions(root: ParentNode, options: SyncGroupSuggestionsOptions): void {
   const hasWork = !options.disabled && (options.suggestions.length > 0 || options.session !== null);
@@ -507,76 +564,62 @@ export function syncGroupSuggestions(root: ParentNode, options: SyncGroupSuggest
 
   for (const cell of root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card`)) {
     const sectionId = sectionIdOfTitleCell(cell);
+    const nestedRows = nestedSectionCells(cell);
     if (sectionId) {
       clearRowCheckbox(cell as SelectableCell);
       if (options.disabled) {
         clearTitleControls(cell);
-        continue;
-      }
-
-      const isActiveSection = activeSession?.suggestion.sectionId === sectionId;
-      const suggestion = suggestionBySection.get(sectionId);
-      const titleRow = titleRowOfCell(cell);
-
-      if (isActiveSection && activeSession) {
-        for (const node of cell.querySelectorAll(".area-card-group-actions")) node.remove();
-        if (titleRow) {
-          for (const node of titleRow.querySelectorAll(".area-card-group-actions")) node.remove();
-        }
-        let bar = cell.querySelector(":scope > .area-card-group-bar") as BarHost | null;
-        if (!bar) {
-          bar = createGroupBar();
-          cell.append(bar);
-        }
-        syncBarContent(bar, activeSession, options);
-      } else if (suggestion && titleRow) {
-        for (const node of cell.querySelectorAll(":scope > .area-card-group-bar")) node.remove();
-        let actions = titleRow.querySelector(":scope > .area-card-group-actions") as ActionsHost | null;
-        if (!actions) {
-          actions = createActionsEl();
-          titleRow.append(actions);
-        }
-        actions.groupSuggestion = suggestion;
-        actions.onStart = options.onStart;
-        actions.onIgnore = options.onIgnore;
-        const link = actions.querySelector(".area-card-group-link");
-        if (link && link.textContent !== suggestion.actionLabel) {
-          link.textContent = suggestion.actionLabel;
-        }
       } else {
-        clearTitleControls(cell);
+        const isActiveSection = activeSession?.suggestion.sectionId === sectionId;
+        const suggestion = suggestionBySection.get(sectionId);
+        const titleRow = titleRowOfCell(cell);
+        const barHost = sectionHeaderHostOf(cell);
+
+        if (isActiveSection && activeSession) {
+          for (const node of cell.querySelectorAll(".area-card-group-actions")) node.remove();
+          if (titleRow) {
+            for (const node of titleRow.querySelectorAll(".area-card-group-actions")) node.remove();
+          }
+          let bar = barHost.querySelector(":scope > .area-card-group-bar") as BarHost | null;
+          if (!bar) {
+            bar = createGroupBar();
+            barHost.append(bar);
+          }
+          syncBarContent(bar, activeSession, options);
+        } else if (suggestion && titleRow) {
+          for (const node of barHost.querySelectorAll(":scope > .area-card-group-bar")) node.remove();
+          if (barHost !== cell) {
+            for (const node of cell.querySelectorAll(":scope > .area-card-group-bar")) node.remove();
+          }
+          let actions = titleRow.querySelector(":scope > .area-card-group-actions") as ActionsHost | null;
+          if (!actions) {
+            actions = createActionsEl();
+            titleRow.append(actions);
+          }
+          actions.groupSuggestion = suggestion;
+          actions.onStart = options.onStart;
+          actions.onIgnore = options.onIgnore;
+          const link = actions.querySelector(".area-card-group-link");
+          if (link && link.textContent !== suggestion.actionLabel) {
+            link.textContent = suggestion.actionLabel;
+          }
+        } else {
+          clearTitleControls(cell);
+        }
+      }
+      for (const nested of nestedRows) {
+        syncSelectableRowCell(nested, activeSession, activeCandidates, options);
       }
       continue;
     }
 
-    const entityId = activeSession ? pinEntityId(rowConfig(cell)) : null;
-    if (!activeSession || !activeCandidates || !entityId || !activeCandidates.has(entityId)) {
-      clearRowCheckbox(cell as SelectableCell);
+    if (nestedRows.length > 0) {
+      for (const nested of nestedRows) {
+        syncSelectableRowCell(nested, activeSession, activeCandidates, options);
+      }
       continue;
     }
 
-    const selectable = cell as SelectableCell;
-    const checked = activeSession.selected.has(entityId);
-    selectable.dataset.groupSelectable = "1";
-    selectable.dataset.groupChecked = checked ? "1" : "0";
-    selectable.groupCellEntity = entityId;
-    selectable.groupCellToggle = options.onToggleEntity;
-    bindCellToggle(selectable);
-
-    let check = selectable.querySelector(":scope > .area-card-group-check") as CheckHost | null;
-    if (!check) {
-      check = createCheckControl();
-      selectable.insertBefore(check, selectable.firstChild);
-    } else if (check !== selectable.firstElementChild) {
-      selectable.insertBefore(check, selectable.firstChild);
-    }
-    check.groupEntity = entityId;
-    check.onToggle = options.onToggleEntity;
-    const input = check.querySelector(".area-card-group-checkbox") as HTMLInputElement | null;
-    if (input) {
-      input.checked = checked;
-      input.disabled = activeSession.saving;
-      input.setAttribute("aria-label", `Include ${entityId} in group`);
-    }
+    syncSelectableRowCell(cell, activeSession, activeCandidates, options);
   }
 }

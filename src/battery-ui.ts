@@ -9,7 +9,7 @@ import {
 import { hideAreaDotTooltip, showAreaDotTooltip } from "./dot-tooltip";
 import { pinEntityId } from "./pinned-entities";
 import type { ClassifierHass } from "./sections";
-import { BUBBLE_CARDS_GRID } from "./tags";
+import { BUBBLE_CARDS_GRID, popupRowCells, SECTION_GRID_CLASS } from "./tags";
 
 const STYLE_ID = "area-card-battery-style";
 const LIGHT_ROW = "custom:area-card-light-row";
@@ -150,7 +150,7 @@ export function syncBatteryReadouts(
   ensureBatteryStyles(styleRoot);
   const index = buildBatteryIndex(hass);
   if (typeof root.querySelectorAll !== "function") return;
-  for (const cell of root.querySelectorAll(`.${BUBBLE_CARDS_GRID} > .card`)) {
+  for (const cell of popupRowCells(root)) {
     const entityId = entityIdOf(cell);
     applyReadout(cell, entityId ? shownBattery(index, hass, entityId, mode) : null, false);
   }
@@ -165,10 +165,12 @@ export function syncBatteryReadouts(
 
 export function batteryChromeStyles(): string {
   return [
+    `.${SECTION_GRID_CLASS} > .card:has(> .area-card-battery-readout),`,
     `.${BUBBLE_CARDS_GRID} > .card:has(> .area-card-battery-readout) {`,
     "  display: flex !important;",
     "  align-items: flex-start;",
     "}",
+    `.${SECTION_GRID_CLASS} > .card:has(> .area-card-battery-readout) > :not(.area-card-battery-readout):not(.area-card-pin-switch),`,
     `.${BUBBLE_CARDS_GRID} > .card:has(> .area-card-battery-readout) > :not(.area-card-battery-readout):not(.area-card-pin-switch) {`,
     "  flex: 1 1 auto;",
     "  min-width: 0;",

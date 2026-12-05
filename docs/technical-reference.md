@@ -1,6 +1,6 @@
 # Technical Reference
 
-This document specifies how **Helpmeet: Area Card** discovers Home Assistant entities, formats dots and subtitles, renders popups, and persists per-user settings. Contributors should read this before changing `src/sections.ts`, `src/rollups.ts`, or `src/popup-cards.ts`.
+This document specifies how **Helpmeet: Area Card** discovers Home Assistant entities, formats dots and subtitles, renders room pages, and persists per-user settings. Contributors should read this before changing `src/sections.ts`, `src/rollups.ts`, or `src/popup-cards.ts`.
 
 ## Element Registration
 
@@ -14,9 +14,9 @@ All three cards ship in one bundle (`area-card.js`), alongside prefixed vendor b
 
 ### Area Metadata & Pictures
 
-- Reads the area name, icon, and picture from Home Assistant's area registry, and opens a `#area-<area_id>` popup filled from entities assigned to that area.
-- The popup photo uses the selected background (`Area picture`, `Media artwork`, or `Camera` still) when a picture is active, fits the dialog width, and sits at the top.
-- By default, the collapsed button and popup use a live light-color averaging background (`Light tint`). When configured to use `Area picture`, `Media artwork`, or a `Camera` background, that background applies to the collapsed button (or to the cluster behind pinned rows when pinned rows are showing, leaving pinned fills clear) as well as the popup dialog.
+- Reads the area name, icon, and picture from Home Assistant's area registry, and opens a full-bleed `#area-<area_id>` room page filled from entities assigned to that area.
+- The room page uses the selected background (`Area picture`, `Media artwork`, or `Camera` still) when a picture is active, fitted to the page width at the top (no separate hero photo band).
+- By default, the collapsed button and room page use a live light-color averaging background (`Light tint`). When configured to use `Area picture`, `Media artwork`, or a `Camera` background, that background applies to the collapsed button (or to the cluster behind pinned rows when pinned rows are showing, leaving pinned fills clear) as well as the room page.
 
 ### Presence Pill & Bermuda BLE Located Devices
 
@@ -25,11 +25,11 @@ All three cards ship in one bundle (`area-card.js`), alongside prefixed vendor b
   - Otherwise shows a **relative last-seen** timestamp (e.g., `5m ago`, `2h ago`) based on the most recent occupancy state change, or **`Clear`** when sensors exist without a recorded timestamp.
   - When an area has no occupancy sensors but has a light currently on, shows an **`Occupied?`** pill with a small lightbulb icon (`mdi:lightbulb`), whose hover/focus tooltip shows the `Lights` section.
   - Omitted when the area has no occupancy sensors and no light currently on, or when `occupancy` is listed in `hide_sections`.
-  - Hovering or focusing the presence pill shows the `Occupancy` section tooltip (heading and every occupancy row from the popup, plus recognized Frigate identities if present), or the `Lights` section tooltip for a light-inferred `Occupied?` pill.
+  - Hovering or focusing the presence pill shows the `Occupancy` section tooltip (heading and every occupancy row from the room page, plus recognized Frigate identities if present), or the `Lights` section tooltip for a light-inferred `Occupied?` pill.
 - When **Bermuda BLE Trilateration** is installed/present in Home Assistant (`platform: bermuda`, `device_class: bermuda__custom_device_class`, or Bermuda `device_tracker.*`), tracked devices currently located in the area (matched via `area_id`, `area_name`, tracker `area`, or area sensor state; deduplicated per device preferring the area sensor over the diagnostic `device_tracker` and excluding floor/global/diagnostic sensors) appear automatically:
   - **Collapsed Area Card**: renders a compact blue device-icon pill (`.area-card-bermuda-pill`) right next to the presence pill (or next to the room name when no presence pill is shown), using semantic icons inferred from the device name (`mdi:watch`, `mdi:tablet`, `mdi:cellphone`, `mdi:laptop`, `mdi:headphones`, `mdi:tag-outline`, `mdi:key-variant`, `mdi:paw`, etc., falling back to `mdi:bluetooth`) and capping at 3 icons + `+N` when more than 4 devices are present. Hovering or focusing the pill shows a **`Located here`** tooltip listing each device and its formatted distance.
   - **Interaction with Occupancy Badges**: Bermuda-located devices never overwrite or fabricate the `Occupied` / `Occupied?` / `Clear` / last-seen badge or binary occupancy rollup counts (so a stationary device like a charging iPad never falsely marks an empty room `Occupied`), and the presence pill tooltip stays focused on occupancy sensors without duplicating Bermuda cards.
-  - **Area Popup**: listed under **Occupancy** beneath a **`Located here`** group subheading (each row shows the device icon, cleaned name, live distance or `Located here`, and opens `more-info` on tap), plus a **`<N> Located`** status chip.
+  - **Room Page**: listed under **Occupancy** beneath a **`Located here`** group subheading (each row shows the device icon, cleaned name, live distance or `Located here`, and opens `more-info` on tap), plus a **`<N> Located`** status chip.
   - **Configuration**: enabled automatically when Bermuda is present; hidden when `occupancy` is in `hide_sections` or when `show_bermuda: false` is set in YAML.
 
 ### Unavailable Areas
@@ -47,15 +47,15 @@ Valid section IDs:
 
 ### `hide_sections`
 
-- Sections listed in `hide_sections` are removed from both the collapsed card and the popup.
+- Sections listed in `hide_sections` are removed from both the collapsed card and the room page.
 - A hidden section is fully removed — not left as an invisible spacer — so the dot row is only as wide as the visible sections.
 - `climate`, `buttons`, `scenes`, `scripts`, `helpers`, and `automations` are valid `hide_sections` IDs:
-  - Hiding `climate` removes its text from the subtitle and the popup section.
-  - Hiding `buttons`, `scenes`, or `scripts` removes that popup section.
-  - Hiding `helpers` removes that count from the subtitle and the popup section.
-  - Hiding `automations` removes that piece from the subtitle and the popup section.
+  - Hiding `climate` removes its text from the subtitle and the room page section card.
+  - Hiding `buttons`, `scenes`, or `scripts` removes that section card from the room page.
+  - Hiding `helpers` removes that count from the subtitle and the room page section card.
+  - Hiding `automations` removes that piece from the subtitle and the room page section card.
   - None of those six change the dot-row width.
-- Hiding `sensors`, `locks`, `alarms`, or `vacuums` removes both that dot and the popup section.
+- Hiding `sensors`, `locks`, `alarms`, or `vacuums` removes both that dot and the room page section card.
 
 ### Collapsed Dot Row
 
@@ -93,7 +93,7 @@ Responsive layout on narrow cards:
 
 ### Dot Tooltips
 
-- Hovering or focusing a collapsed area-card dot shows a tooltip with that section's heading and every row from the popup, in the same order.
+- Hovering or focusing a collapsed area-card dot shows a tooltip with that section's heading and every row from the room page section, in the same order.
 - The tooltip opens centered below the dot, and moves above or inward from either side when it would leave the screen.
 
 ## Subtitles
@@ -110,9 +110,16 @@ Separators:
 - Climate text and the counts piece are separated by ` · `.
 - When both helpers and automations counts are present, they follow the climate text as one piece separated by a comma: `1/3` (helpers icon), then `2/3` (automations icon).
 
-## Popup Structure & Section Rules
+## Room Page Structure & Section Rules
 
-The button and the popup are the same card. Tapping the button or a visible dot opens `#area-<area_id>`. Empty sections stay out of the popup, except empty creatable sections (`scenes`, `scripts`, `helpers`, `automations`), which collapse into a bottom **Add** chip row (see Section Create Actions).
+The collapsed button and the room page are the same card. Tapping the button or a visible dot navigates to `#area-<area_id>` and opens a full-bleed room page (`position: fixed; inset: 0`, covering Home Assistant's app chrome with its own scroll container and `role="region"` semantics; browser-back and deep links work via the `#area-<area_id>` hash).
+
+Each non-empty section renders as its own card (`custom:area-card-section-card`) in a responsive grid centered up to `1200px` wide (1 column below `840px`, 2 columns at `840px` and above), preserving the section order (`status`, `climate`, `lights`, `media`, `cameras`, `switches`, `occupancy`, `openings`, `satellites`, `sensors`, `locks`, `alarms`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`):
+
+- **Full-width cards (12 columns)**: `status` (summary strip across the top of the page) and `cameras` (2 cameras side-by-side on wide viewports when multiple cameras are present).
+- **2-column cards (6 columns on wide viewports, full width on narrow viewports)**: all other sections. **Switches** and **Entries** (`openings`) remain separate cards.
+- Inside each section card, half-width row pairing (`pairHalfWidthCards` and `grid_options.columns: 6`) continues to place two compact rows side-by-side in a 12-column inner grid.
+- Empty sections stay off the room page, except empty creatable sections (`scenes`, `scripts`, `helpers`, `automations`), which collapse into a bottom **Add** chip row (see Section Create Actions).
 
 ### Status Section
 
@@ -122,9 +129,9 @@ The button and the popup are the same card. Tapping the button or a visible dot 
 
 ### Section Headings & Entity Rules
 
-Each popup section heading uses its section icon to the left of the title.
+Each section card heading uses its section icon to the left of the title.
 
-- **Climate**: lists temperature and humidity sensors, thermostats, humidifiers, water heaters, and extra environment readings (illuminance, carbon dioxide, carbon monoxide, particulate matter, air quality, volatile organic compounds, moisture, and standalone pressure). Sensor rows and water heaters are entity cards; thermostats default to the bundled Mushroom climate card (configurable per card instance via **Thermostat Card** in popup edit mode); humidifiers use the humidifier card with target humidity control. Default thermostats and humidifiers toggle from the icon while the rest of the row opens more-info.
+- **Climate**: lists temperature and humidity sensors, thermostats, humidifiers, water heaters, and extra environment readings (illuminance, carbon dioxide, carbon monoxide, particulate matter, air quality, volatile organic compounds, moisture, and standalone pressure). Sensor rows and water heaters are entity cards; thermostats default to the bundled Mushroom climate card (configurable per card instance via **Thermostat Card** in room-page edit mode); humidifiers use the humidifier card with target humidity control. Default thermostats and humidifiers toggle from the icon while the rest of the row opens more-info.
 - **Lights**: all lights (both on/off and dimmable/color/light-group rows) toggle from the icon while the rest of the row opens more-info; dimmable lights keep the Mushroom light card controls. A `switch.*_led` on the same device renders as a dot on the right of that light and toggles only the LED. Adaptive Lighting switches (`platform: adaptive_lighting`, or `switch.adaptive_lighting_*`) are swept out of **Switches** and grouped by Adaptive Lighting device into one full-width Adaptive Lighting card per instance at the bottom of **Lights**. Each card shows a Kelvin gradient bar (current `color_temp_kelvin` tick), live Kelvin/brightness readout, a main on/off control, Color / Brightness / Sleep companion toggles with tooltips, and an expandable settings panel (`adaptive_lighting.change_switch_settings`) for min/max brightness, min/max color temp, sleep brightness/color temp, and reset to configuration defaults.
 - **Switches & Covers**: switches and `cover.*` openings toggle from the icon while the rest of the row opens more-info.
 - **Media & Satellites**:
@@ -140,7 +147,7 @@ Each popup section heading uses its section icon to the left of the title.
   - Template entities normally stay under **Helpers**, except a template `binary_sensor` whose **Show as** / `device_class` is occupancy (or motion/presence) goes under **Occupancy**, and opening/door/window/garage/etc. goes under **Entries**.
   - Automations assigned to the area, and automations whose name contains the room name, are listed under **Automations**.
   - An automation is **Disabled** when every trigger depends on an unavailable device (time, sun, or other triggers that can still fire keep it enabled). Disabled automations stay in the list, show `Disabled`, and do not count as on.
-- **Edit pencils** (admin users, non-demo, normal view only — hidden while the popup is in UI edit mode):
+- **Edit pencils** (admin users, non-demo, normal view only — hidden while the room page is in UI edit mode):
   - Manually created entities show a right-floated pencil that appears on row hover (always visible on touch devices without hover).
   - Automations with a UI editor id, scripts, and scenes with a UI editor id open their full HA editor page (`/config/automation/edit/<id>`, `/config/script/edit/<id>`, `/config/scene/edit/<id>`).
   - UI helpers and other manually created virtual entities without a `device_id` (groups, templates, thresholds, `input_*`, timers, etc.) open the entity **Settings** dialog via `hass-more-info` with `view: "settings"` (there is no dedicated Settings URL).
@@ -148,7 +155,7 @@ Each popup section heading uses its section icon to the left of the title.
 
 ### Section Create Actions
 
-For admin users in non-demo mode (and while the popup is not in edit mode), creatable sections expose Home Assistant create flows:
+For admin users in non-demo mode (and while the room page is not in edit mode), creatable sections expose Home Assistant create flows:
 
 - **Creatable sections**: `scenes`, `scripts`, `helpers`, and `automations`.
 - **Non-empty creatable sections**: a right-floated circled plus (`mdi:plus-circle-outline`) on the section heading opens that section's create page or dialog.
@@ -171,15 +178,17 @@ For admin users in non-demo mode (and while the popup is not in edit mode), crea
 
 ### Row Width & Room-Name Stripping
 
-- Entity titles in the popup (including camera titles) drop a leading room name.
-- A row sits at half width when its title and longest state line both fit beside the icon, so two rows (such as two lights) can share a line. A light's LED dot counts against that fit. Edit pencils overlay on hover and do not change half-row width.
-- Status chips, section headings, media players, Kiosk Satellite Cards, cameras, locks, and vacuums stay full width.
-- The popup header and collapsed button keep the full room name.
+- Entity titles on the room page (including camera titles) drop a leading room name.
+- A row sits at half width inside its section card when its title and longest state line both fit beside the icon, so two rows (such as two lights) can share a line. A light's LED dot counts against that fit. Edit pencils overlay on hover and do not change half-row width.
+- Status chips, section headings, media players, Kiosk Satellite Cards, cameras, locks, and vacuums stay full width inside their section card.
+- The room page header and collapsed button keep the full room name.
 
-## Popup Header, Battery, Pinning & Camera Backgrounds
+## Room Page Header, Battery, Pinning & Camera Backgrounds
 
-- The popup header title has no fill.
-- To the left of close (`×`), the header has:
+- The room page header bar sits pinned at the top of the page (no fill on the room title) with:
+  - **Back button** (`mdi:arrow-left`) at the leading edge of the header to return to the dashboard.
+  - **Room icon**, **full room name**, and **presence pill** (mirroring the area's occupancy / light-inferred / recognized identity badge).
+  - Existing header actions on the right, to the left of close (`×`):
   1. **Battery icon** (left of pencil): opens a menu of **Off**, **Green**, **Yellow**, and **Red**.
      - **Off** (default): shows no battery percentages.
      - **Green**: shows percentages on every row that has a battery (green `>= 70%`, yellow `30%–69%`, red `< 30%`).
@@ -192,7 +201,7 @@ For admin users in non-demo mode (and while the popup is not in edit mode), crea
        - **`Light tint`** *(default)*: live light-color averaging background on the collapsed card.
        - **`Area picture`**: uses the area's registry picture as the collapsed card background.
        - **`Media: <name>`** *(one option per media player in the area)*: uses that media player's current artwork (`entity_picture`) while `playing`, `buffering`, `on`, `paused`, or `idle`, falling back to the area picture when off or when no artwork is available.
-       - **`Camera: <name>`**: replaces the collapsed card background with that camera's muted, autoplaying, cover-cropped live video (no play button). The still stays visible until a frame renders; the area picture stays if the camera has no stream or playback fails. The popup uses the camera still (falling back to the area picture).
+       - **`Camera: <name>`**: replaces the collapsed card background with that camera's muted, autoplaying, cover-cropped live video (no play button). The still stays visible until a frame renders; the area picture stays if the camera has no stream or playback fails. The room page uses the camera still (falling back to the area picture).
      - **Thermostat Card** selector *(shown when the area has at least one `climate.*` entity; per-card-instance setting persisted per Home Assistant user across browsers)*:
        - Lists strongest thermostat-specific hits first: **`Mushroom Climate (default)`**, installed custom climate cards discovered naturally via `getConfigForm()` (`selector.entity` domain/filter for `climate`) or `getStubConfig()` climate probing (supporting both `entity` and `entities: [{ entity }]` / `entities: [entity]` shapes, e.g. `Temperate`), plus built-in **`Thermostat`** and bundled **`Bubble Climate`**.
        - A collapsible **`More cards (N)`** toggle reveals looser compatible options (built-in `Tile` and `Entity`, plus installed custom cards that accept any entity including `climate.*`).
@@ -235,7 +244,7 @@ Instance scope resolution:
 
 - **Explicit `instance_id`**: New cards added from the Lovelace card picker receive a generated `instance_id` via `getStubConfig()`. A `floors-card` propagates its `instance_id` to its child `floor-card`s and grandchild `area-card`s; a `floor-card` propagates its `instance_id` to its child `area-card`s.
 - **Fallback location scope**: Cards without an explicit `instance_id` derive a deterministic scope from `window.location.pathname` (`path:<pathname>`, with `:floor` for child areas of an unscoped `floor-card`, `:floors` for an unscoped `floors-card`, and `#2`/`#3` in DOM order when duplicate unscoped cards for the same target appear on the same view). Card editor previews do not shift live ordinals.
-- **Popup hash deduplication**: When multiple live Area Cards for the same `area_id` are mounted on the same view, the first card in DOM order keeps `#area-<area_id>` and additional cards receive a suffixed hash (`#area-<area_id>-<suffix>`) so their popups open independently.
+- **Room page hash deduplication**: When multiple live Area Cards for the same `area_id` are mounted on the same view, the first card in DOM order keeps `#area-<area_id>` and additional cards receive a suffixed hash (`#area-<area_id>-<suffix>`) so their room pages open independently.
 - **Legacy migration**:
   - **Automatic runtime claim**: Pre-upgrade cards without an explicit `instance_id` (excluding demo, card previews, and `-local` dev builds) automatically copy any unclaimed legacy unscoped keys (`area-card-*:<id>`) into their instance-scoped keys once, recording the claim in `area-card-instance-migrations` so other dashboards start clean. Legacy keys are left intact for rollback safety.
   - **One-off dashboard migration script**: `scripts/migrate-instance-state.mjs` assigns explicit `instance_id`s to cards on a storage-mode dashboard (default `--dashboard dynamic-home` for Wonderwood) and migrates legacy unscoped (or runtime path-fallback) keys to `@<instance_id>`. Runs in `--dry-run` mode by default; pass `--apply` to save, and `--user-data-only` to migrate additional Home Assistant users.

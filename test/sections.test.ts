@@ -14,7 +14,7 @@ import { floorExpandedKey, floorRuntimeConfig, parseFloorExpanded } from "../src
 import { areasOnFloor, floorDisplay } from "../src/floors";
 import { stripRoomName } from "../src/names";
 import { areaDotTooltipCards, tooltipPosition } from "../src/dot-tooltip";
-import { buildPopupCards, buildPopupConfig } from "../src/popup-cards";
+import { buildPopupCards, buildPopupConfig, flattenPopupCards } from "../src/popup-cards";
 import { collapsedDotSlots, dotTooltipLabel, floorDotRow, iconInk, parseHideSections, ROLLUP_ORDER, rollupLabel, sectionColor, sectionHasEntities, sectionIcon, sectionRollups, sectionTitle, withoutSections, type RollupId } from "../src/rollups";
 import {
   applyChipPins,
@@ -2304,7 +2304,7 @@ describe("stripRoomName", () => {
       },
     );
     assert.equal(popup.name, "Man Cave");
-    const lamp = (popup.cards as Array<Record<string, unknown>>).find((card) => card.entity === "light.man_cave_desk_lamp");
+    const lamp = flattenPopupCards(popup.cards).find((card) => card.entity === "light.man_cave_desk_lamp");
     assert.equal(lamp?.primary, "Desk Lamp");
     const button = buildButtonConfig({
       areaId: "office_of_drew",

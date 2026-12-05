@@ -14,7 +14,8 @@ import {
 } from "../src/demo";
 import { collapsedDotSlots, ROLLUP_ORDER, rollupLabel, sectionHasEntities } from "../src/rollups";
 import { classifyArea, type ClassifierHass, type EntityState } from "../src/sections";
-import { areaHash, mushroomCardType } from "../src/tags";
+import { flattenPopupCards } from "../src/popup-cards";
+import { areaHash, mushroomCardType, SECTION_CARD_TYPE } from "../src/tags";
 
 const DOT_ORDER = [
   "lights",
@@ -75,10 +76,14 @@ function officeHass(): ClassifierHass {
   };
 }
 
-function cardsOf(popup: Record<string, unknown>): Record<string, unknown>[] {
+function sectionCardsOf(popup: Record<string, unknown>): Record<string, unknown>[] {
   const cards = popup.cards;
   assert.ok(Array.isArray(cards));
   return cards as Record<string, unknown>[];
+}
+
+function cardsOf(popup: Record<string, unknown>): Record<string, unknown>[] {
+  return flattenPopupCards(sectionCardsOf(popup));
 }
 
 function performAction(card: Record<string, unknown>): string | undefined {
@@ -176,9 +181,11 @@ describe("demo config", () => {
     const locks = view.rollups.find((rollup) => rollup.id === "locks");
     assert.equal(rollupLabel(locks!), "Locks 1/2 Unlocked");
 
-    const cards = cardsOf(view.popup);
-    const titles = cards.filter((card) => card.type === "custom:area-card-section-title").map((card) => card.title);
+    const sectionCards = sectionCardsOf(view.popup);
+    assert.equal(sectionCards.every((card) => card.type === SECTION_CARD_TYPE), true);
+    const titles = sectionCards.map((card) => card.title);
     assert.deepEqual(titles, POPUP_TITLES);
+    const cards = cardsOf(view.popup);
     assert.equal(
       cards.some((card) => card.type === mushroomCardType("climate-card") && card.entity === DEMO_ENTITIES.thermostat),
       true,
@@ -221,10 +228,11 @@ describe("demo config", () => {
     const sub = view.button.sub_button as { css_class: string }[];
     assert.equal(sub.some((item) => item.css_class.includes("cameras")), false);
     assert.equal(sub.some((item) => item.css_class === "area-dot-lights-on"), true);
-    const cards = cardsOf(view.popup);
-    const titles = cards.filter((card) => card.type === "custom:area-card-section-title").map((card) => card.title);
+    const sectionCards = sectionCardsOf(view.popup);
+    const titles = sectionCards.map((card) => card.title);
     assert.equal(titles.includes("Cameras"), false);
     assert.equal(titles.includes("Lights"), true);
+    const cards = cardsOf(view.popup);
     assert.equal(cards.some((card) => card.entity === DEMO_ENTITIES.camera), false);
   });
 
