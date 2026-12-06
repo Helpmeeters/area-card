@@ -34,7 +34,10 @@ export function floorClimateSummary(
   const humidities: SensorSample[] = [];
 
   for (const sections of sectionsList) {
-    for (const entityId of sections.climate) {
+    const climateIds = sections.thermostatTemperatures?.length
+      ? [...sections.climate, ...sections.thermostatTemperatures]
+      : sections.climate;
+    for (const entityId of climateIds) {
       if (seen.has(entityId)) continue;
       seen.add(entityId);
       if (entityId.split(".")[0] !== "sensor") continue;

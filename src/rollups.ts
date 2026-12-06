@@ -369,7 +369,11 @@ export function withoutSections(sections: AreaSections, hide: readonly RollupId[
   };
   for (const id of hide) {
     switch (id) {
-      case "climate": dropDeviceSensors(result.climate); result.climate = []; break;
+      case "climate":
+        dropDeviceSensors(result.climate);
+        result.climate = [];
+        result.thermostatTemperatures = undefined;
+        break;
       case "lights":
         dropDeviceSensors(result.lights);
         result.lights = [];

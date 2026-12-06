@@ -1272,6 +1272,65 @@ describe("device sections", () => {
     assert.equal(listedIds(result).includes("sensor.lux_diag"), false);
   });
 
+  it("omits same-device thermostat temperature sensors from climate while keeping humidity and separate temperature sensors", () => {
+    const result = classifyArea(
+      hass({
+        devices: [
+          { id: "thermostat_dev", area_id: "office_of_drew" },
+          { id: "hidden_thermostat_dev", area_id: "office_of_drew" },
+          { id: "standalone_sensor_dev", area_id: "office_of_drew" },
+        ],
+        entities: [
+          { entity_id: "climate.hall_thermostat", device_id: "thermostat_dev" },
+          { entity_id: "sensor.hall_thermostat_air_temperature", device_id: "thermostat_dev" },
+          { entity_id: "sensor.hall_thermostat_humidity", device_id: "thermostat_dev" },
+          { entity_id: "climate.hidden_thermostat", device_id: "hidden_thermostat_dev", hidden_by: "user" },
+          { entity_id: "sensor.hidden_thermostat_temperature", device_id: "hidden_thermostat_dev" },
+          { entity_id: "sensor.standalone_temperature", device_id: "standalone_sensor_dev" },
+        ],
+        states: {
+          "climate.hall_thermostat": state("climate.hall_thermostat", "cool", {
+            friendly_name: "Hall Thermostat",
+            current_temperature: 74,
+          }),
+          "sensor.hall_thermostat_air_temperature": state("sensor.hall_thermostat_air_temperature", "74.0", {
+            friendly_name: "Hall Thermostat Air temperature",
+            device_class: "temperature",
+            unit_of_measurement: "°F",
+          }),
+          "sensor.hall_thermostat_humidity": state("sensor.hall_thermostat_humidity", "56.0", {
+            friendly_name: "Hall Thermostat Humidity",
+            device_class: "humidity",
+            unit_of_measurement: "%",
+          }),
+          "climate.hidden_thermostat": state("climate.hidden_thermostat", "off", {
+            friendly_name: "Hidden Thermostat",
+          }),
+          "sensor.hidden_thermostat_temperature": state("sensor.hidden_thermostat_temperature", "70.0", {
+            friendly_name: "Hidden Thermostat Temperature",
+            device_class: "temperature",
+            unit_of_measurement: "°F",
+          }),
+          "sensor.standalone_temperature": state("sensor.standalone_temperature", "72.0", {
+            friendly_name: "Standalone Temperature",
+            device_class: "temperature",
+            unit_of_measurement: "°F",
+          }),
+        },
+      }),
+      "office_of_drew",
+    );
+
+    assert.deepEqual(result.climate, [
+      "climate.hall_thermostat",
+      "sensor.hall_thermostat_humidity",
+      "sensor.hidden_thermostat_temperature",
+      "sensor.standalone_temperature",
+    ]);
+    assert.deepEqual(result.thermostatTemperatures, ["sensor.hall_thermostat_air_temperature"]);
+    assert.equal(withoutSections(result, ["climate"]).thermostatTemperatures, undefined);
+  });
+
   it("files locks, vacuums, buttons, scenes, scripts, and other binary sensors, and drops fans and settings entities", () => {
     const result = classifyArea(
       hass({

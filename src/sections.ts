@@ -147,6 +147,8 @@ export interface AlarmKeypadItem {
 
 export interface AreaSections {
   climate: string[];
+  /** Same-device temperature sensors covered by a thermostat in `climate` (kept for floor climate summary). */
+  thermostatTemperatures?: string[];
   lights: string[];
   lightLeds: Record<string, string>;
   mediaPlayers: string[];
@@ -495,6 +497,7 @@ export function classifyArea(
   appendNamedAutomations(hass, areaId, allEntries, states, sections);
   appendSatelliteMediaPlayers(sections, allEntries, devices, states);
   dropPlayersShownOnKioskCard(sections, allEntries, states);
+  dropThermostatTemperatureSensors(sections, entries, states);
   collectAlarmCompanions(sections, entries, devices, states, satelliteDevices, sensorDevices);
   collectSingleDeviceSensorTargets(sections, entries);
   const adaptiveLighting = collectAdaptiveLightingGroups(entries, allEntries, devices, states);
@@ -598,6 +601,7 @@ export function membershipKey(areaId: string, name: string, icon: string, sectio
     name,
     icon,
     sections.climate.join(","),
+    (sections.thermostatTemperatures ?? []).join(","),
     sections.lights.join(","),
     leds,
     adaptiveLighting,
@@ -1017,6 +1021,42 @@ function dropPlayersShownOnKioskCard(
   const dropped = sections.mediaPlayers.filter((id) => covered.has(id));
   if (dropped.length > 0) sections.satelliteMediaPlayers = dropped;
   sections.mediaPlayers = sections.mediaPlayers.filter((id) => !covered.has(id));
+}
+
+/**
+ * Every thermostat card displays the `climate.*` entity's current temperature,
+ * so a `temperature` sensor on the same device is redundant in the room's
+ * Climate section and collapsed subtitle. Keep it on `thermostatTemperatures`
+ * so the floor header's median temperature still includes it.
+ */
+function dropThermostatTemperatureSensors(
+  sections: AreaSections,
+  entries: readonly RegistryEntry[],
+  states: Record<string, EntityState>,
+): void {
+  if (sections.climate.length < 2) return;
+  const entryById = new Map(entries.map((entry) => [entry.entity_id, entry]));
+  const thermostatDevices = new Set<string>();
+  for (const id of sections.climate) {
+    if (!id.startsWith("climate.")) continue;
+    const deviceId = entryById.get(id)?.device_id;
+    if (deviceId) thermostatDevices.add(deviceId);
+  }
+  if (thermostatDevices.size === 0) return;
+
+  const dropped: string[] = [];
+  const droppedSet = new Set<string>();
+  for (const id of sections.climate) {
+    if (!id.startsWith("sensor.")) continue;
+    const entry = entryById.get(id);
+    if (!entry?.device_id || !thermostatDevices.has(entry.device_id)) continue;
+    if (deviceClass(entry, states[id]) !== "temperature") continue;
+    dropped.push(id);
+    droppedSet.add(id);
+  }
+  if (dropped.length === 0) return;
+  sections.thermostatTemperatures = sortIds(dropped, states);
+  sections.climate = sections.climate.filter((id) => !droppedSet.has(id));
 }
 
 export function areaMediaPlayers(sections: AreaSections): string[] {

@@ -84,4 +84,29 @@ describe("floorClimateSummary", () => {
       humidity: null,
     });
   });
+
+  it("includes same-device thermostat temperature sensors omitted from sections.climate", () => {
+    const areas: AreaSections[] = [
+      {
+        ...emptySections(["climate.upstairs", "sensor.upstairs_humidity"]),
+        thermostatTemperatures: ["sensor.upstairs_air_temp"],
+      },
+      {
+        ...emptySections(["climate.downstairs"]),
+        thermostatTemperatures: ["sensor.downstairs_air_temp"],
+      },
+    ];
+    const states: Record<string, EntityState> = {
+      "climate.upstairs": { state: "cool", attributes: { current_temperature: 74 } },
+      "sensor.upstairs_air_temp": sensor("74.0", "temperature", "°F"),
+      "sensor.upstairs_humidity": sensor("56.0", "humidity", "%"),
+      "climate.downstairs": { state: "cool", attributes: { current_temperature: 69 } },
+      "sensor.downstairs_air_temp": sensor("69.0", "temperature", "°F"),
+    };
+
+    assert.deepEqual(floorClimateSummary(areas, states), {
+      temperature: "71.5 °F",
+      humidity: "56 %",
+    });
+  });
 });
