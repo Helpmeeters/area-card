@@ -1,22 +1,16 @@
 import Sortable, { type Options as SortableOptions } from "sortablejs";
-import { CAMERA_ROW_TAG } from "./camera-detections";
 import { areaBackgroundEqual, type AreaBackgroundMode } from "./background-mode";
 import { stripRoomName } from "./names";
 import { entityPinActive } from "./pin-visibility";
 import {
+  isDoubleTallPinnedCard,
   layoutPinnedCards,
   pinEntityId,
   pinMode,
-  pinnedEdgeRadius,
   pinnedOrder,
   pinnedRowsSideBySide,
-  pinnedSideBySideGridStyles,
-  pinnedSideBySideHostStyles,
-  pinnedSideBySideStyles,
   selectPinnedCards,
   type AreaPins,
-  type PinnedEdge,
-  type PinnedLayoutWidth,
 } from "./pinned-entities";
 import type { ClassifierHass, EntityState } from "./sections";
 import { BUBBLE_CARDS_GRID, popupSectionGrids, SECTION_GRID_CLASS } from "./tags";
@@ -32,14 +26,7 @@ const EDIT_STYLE_ID = "area-card-pin-edit-style";
 const BG_SECTION_CLASS = "area-card-bg-section";
 const THERMOSTAT_SECTION_CLASS = "area-card-thermostat-section";
 const PIN_ORDER_CLASS = "area-card-pin-order-section";
-const PIN_NEW_ROW_CLASS = "area-card-pin-new-row";
 const SECTION_TITLE_TYPE = "custom:area-card-section-title";
-
-interface PinnedCardElement extends HTMLElement {
-  hass?: ClassifierHass;
-  config?: Record<string, unknown>;
-  load?: () => void;
-}
 
 interface GuardState {
   editing: boolean;
@@ -57,8 +44,8 @@ export function setSortableFactoryForTest(factory: SortableFactory | null): void
 const guardStates = new WeakMap<ParentNode, GuardState>();
 const activeDragGrids = new Set<HTMLElement>();
 const sectionSortables = new WeakMap<HTMLElement, Sortable>();
-const pinOrderSortables = new WeakMap<HTMLElement, { main: Sortable; newRow: Sortable }>();
-let pinGroupCounter = 0;
+const pinOrderSortables = new WeakMap<HTMLElement, Sortable>();
+const pinPreviewSignatures = new WeakMap<HTMLElement, string>();
 
 export function isPopupDragActive(root: ParentNode): boolean {
   const grid = root.querySelector(`.${BUBBLE_CARDS_GRID}`);
@@ -133,84 +120,203 @@ export function popupEditStyles(): string {
     "  letter-spacing: var(--mush-title-letter-spacing, -0.288px);",
     "  color: var(--mush-title-color, var(--primary-text-color));",
     "}",
-    ".area-card-pin-order-preview {",
-    "  display: flex;",
-    "  flex-direction: row;",
-    "  flex-wrap: wrap;",
-    "  align-items: stretch;",
-    "  gap: 0;",
-    "  width: 100%;",
-    "  border-radius: 12px;",
-    "  overflow: visible;",
+    ".area-card-pin-order-body {",
+    "  display: grid;",
+    "  grid-template-columns: minmax(0, 1fr) minmax(150px, min(42%, 300px));",
+    "  gap: 16px;",
+    "  align-items: start;",
+    "  padding: 0 12px 8px;",
     "}",
-    ".area-card-pin-order-item {",
-    "  position: relative;",
-    "  display: block;",
-    "  box-sizing: border-box;",
-    "  margin: 0;",
-    "  padding: 0;",
+    ".area-card-pin-order-list {",
+    "  display: flex;",
+    "  flex-direction: column;",
+    "  gap: 6px;",
     "  min-width: 0;",
+    "}",
+    ".area-card-pin-order-chip {",
+    "  display: flex;",
+    "  align-items: center;",
+    "  gap: 8px;",
+    "  min-height: 36px;",
+    "  padding: 5px 10px 5px 6px;",
+    "  border-radius: 999px;",
+    "  border: 1px solid color-mix(in srgb, var(--primary-text-color, #ffffff) 14%, transparent);",
+    "  background: color-mix(in srgb, var(--primary-text-color, #ffffff) 6%, transparent);",
+    "  color: var(--primary-text-color);",
+    "  font-size: 13px;",
+    "  font-weight: 500;",
+    "  line-height: 18px;",
+    "  box-sizing: border-box;",
     "  cursor: grab;",
     "  user-select: none;",
     "  -webkit-user-select: none;",
+    "  touch-action: none;",
     "}",
-    ".area-card-pin-order-item > hui-card {",
-    "  pointer-events: none !important;",
-    "  display: block;",
-    "  margin: 0;",
+    '.area-card-pin-order-chip[data-pin-when-on-off="1"] {',
+    "  opacity: 0.65;",
     "}",
-    '.area-card-pin-order-item[data-pin-when-on-off="1"] > hui-card {',
-    "  opacity: 0.52;",
+    ".area-card-pin-order-chip.area-card-dragging {",
+    "  background: var(--card-background-color, #1c1c1e) !important;",
+    "  border: 1px solid var(--primary-color, #03a9f4) !important;",
+    "  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16) !important;",
+    "  opacity: 0.96 !important;",
+    "}",
+    ".area-card-pin-order-chip.area-card-drag-placeholder {",
+    "  border-radius: 999px;",
+    "}",
+    ".area-card-pin-order-chip-handle {",
+    "  color: var(--secondary-text-color);",
+    "  --mdc-icon-size: 16px;",
+    "  flex-shrink: 0;",
+    "  opacity: 0.7;",
+    "  pointer-events: none;",
+    "}",
+    ".area-card-pin-order-chip-icon {",
+    "  color: var(--primary-color);",
+    "  --mdc-icon-size: 16px;",
+    "  flex-shrink: 0;",
+    "  pointer-events: none;",
+    "}",
+    ".area-card-pin-order-chip-label {",
+    "  flex: 1 1 auto;",
+    "  min-width: 0;",
+    "  overflow: hidden;",
+    "  text-overflow: ellipsis;",
+    "  white-space: nowrap;",
+    "  pointer-events: none;",
     "}",
     ".area-card-pin-order-badge {",
-    "  position: absolute;",
-    "  top: 4px;",
-    "  right: 6px;",
-    "  z-index: 2;",
+    "  flex-shrink: 0;",
     "  padding: 1px 6px;",
     "  border-radius: 999px;",
     "  font-size: 10px;",
     "  font-weight: 600;",
-    "  line-height: 16px;",
-    "  background: color-mix(in srgb, var(--primary-color) 18%, var(--card-background-color, #1c1c1e));",
+    "  line-height: 15px;",
+    "  background: color-mix(in srgb, var(--primary-color) 16%, transparent);",
     "  color: var(--primary-color);",
     "  pointer-events: none;",
     "}",
-    `.${PIN_NEW_ROW_CLASS} {`,
-    "  display: none;",
+    ".area-card-pin-order-solo {",
+    "  appearance: none;",
+    "  flex-shrink: 0;",
+    "  display: inline-flex;",
     "  align-items: center;",
     "  justify-content: center;",
-    "  box-sizing: border-box;",
-    "  width: 100%;",
-    "  min-height: 56px;",
-    "  margin-top: 8px;",
-    "  border: 1.5px dashed color-mix(in srgb, var(--primary-text-color, #ffffff) 26%, transparent);",
-    "  border-radius: 12px;",
-    "  background: color-mix(in srgb, var(--primary-text-color, #ffffff) 4%, transparent);",
+    "  width: 24px;",
+    "  height: 24px;",
+    "  padding: 0;",
+    "  border: 1px solid color-mix(in srgb, var(--primary-text-color, #ffffff) 14%, transparent);",
+    "  border-radius: 999px;",
+    "  background: transparent;",
     "  color: var(--secondary-text-color);",
-    "  font-size: 13px;",
-    "  font-weight: 500;",
-    "  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;",
+    "  cursor: pointer;",
+    "  --mdc-icon-size: 14px;",
     "}",
-    `.${PIN_ORDER_CLASS}.is-dragging > .${PIN_NEW_ROW_CLASS} {`,
-    "  display: flex;",
-    "}",
-    `.${PIN_NEW_ROW_CLASS}:empty::before {`,
-    '  content: "Drop here for new row";',
-    "  pointer-events: none;",
-    "}",
-    `.${PIN_NEW_ROW_CLASS}:not(:empty) {`,
+    ".area-card-pin-order-solo.is-solo {",
     "  border-color: var(--primary-color, #03a9f4);",
-    "  background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);",
+    "  background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, transparent);",
+    "  color: var(--primary-color, #03a9f4);",
     "}",
-    `.${PIN_NEW_ROW_CLASS} > .area-card-pin-order-item {`,
-    "  flex: 1 1 100% !important;",
-    "  width: 100% !important;",
-    "  max-width: 100% !important;",
+    ".area-card-pin-order-preview {",
+    "  display: flex;",
+    "  flex-direction: column;",
+    "  width: 100%;",
+    "  min-width: 0;",
+    "  border-radius: 14px;",
+    "  overflow: hidden;",
+    "  border: 1px solid color-mix(in srgb, var(--primary-text-color, #ffffff) 14%, transparent);",
+    "  background: color-mix(in srgb, var(--primary-text-color, #ffffff) 4%, transparent);",
+    "  box-sizing: border-box;",
     "}",
-    `.${PIN_NEW_ROW_CLASS} > .area-card-drag-placeholder {`,
-    "  border-color: transparent !important;",
-    "  background: transparent !important;",
+    ".area-card-pin-order-preview-header {",
+    "  display: flex;",
+    "  align-items: center;",
+    "  justify-content: space-between;",
+    "  gap: 6px;",
+    "  padding: 8px 10px;",
+    "  background: color-mix(in srgb, var(--primary-text-color, #ffffff) 10%, transparent);",
+    "  border-bottom: 1px solid color-mix(in srgb, var(--primary-text-color, #ffffff) 10%, transparent);",
+    "}",
+    ".area-card-pin-order-preview-title {",
+    "  font-size: 11px;",
+    "  font-weight: 600;",
+    "  line-height: 14px;",
+    "  color: var(--primary-text-color);",
+    "  overflow: hidden;",
+    "  text-overflow: ellipsis;",
+    "  white-space: nowrap;",
+    "}",
+    ".area-card-pin-order-preview-dots {",
+    "  display: flex;",
+    "  align-items: center;",
+    "  gap: 3px;",
+    "  flex-shrink: 0;",
+    "}",
+    ".area-card-pin-order-preview-dots span {",
+    "  width: 4px;",
+    "  height: 4px;",
+    "  border-radius: 999px;",
+    "  background: color-mix(in srgb, var(--primary-text-color, #ffffff) 32%, transparent);",
+    "}",
+    ".area-card-pin-order-preview-rows {",
+    "  display: flex;",
+    "  flex-direction: column;",
+    "  gap: 1px;",
+    "  background: color-mix(in srgb, var(--primary-text-color, #ffffff) 10%, transparent);",
+    "}",
+    ".area-card-pin-order-preview-row {",
+    "  display: flex;",
+    "  flex-direction: row;",
+    "  gap: 1px;",
+    "  width: 100%;",
+    "}",
+    ".area-card-pin-order-preview-card {",
+    "  flex: 1 1 0%;",
+    "  min-width: 0;",
+    "  display: flex;",
+    "  flex-direction: column;",
+    "  justify-content: center;",
+    "  gap: 4px;",
+    "  min-height: 30px;",
+    "  padding: 6px 8px;",
+    "  background: var(--ha-card-background, var(--card-background-color, #1c1c1e));",
+    "  color: var(--primary-text-color);",
+    "  box-sizing: border-box;",
+    "  transition: background-color 120ms ease;",
+    "}",
+    '.area-card-pin-order-preview-card[data-preview-tall="1"] {',
+    "  min-height: 44px;",
+    "}",
+    '.area-card-pin-order-preview-card[data-pin-when-on-off="1"] {',
+    "  opacity: 0.55;",
+    "}",
+    ".area-card-pin-order-preview-card.is-active-drag {",
+    "  background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, var(--ha-card-background, var(--card-background-color, #1c1c1e)));",
+    "}",
+    ".area-card-pin-order-preview-card-main {",
+    "  display: flex;",
+    "  align-items: center;",
+    "  gap: 5px;",
+    "  min-width: 0;",
+    "}",
+    ".area-card-pin-order-preview-card-main ha-icon {",
+    "  color: var(--primary-color);",
+    "  --mdc-icon-size: 13px;",
+    "  flex-shrink: 0;",
+    "}",
+    ".area-card-pin-order-preview-card-label {",
+    "  font-size: 10px;",
+    "  font-weight: 500;",
+    "  line-height: 13px;",
+    "  overflow: hidden;",
+    "  text-overflow: ellipsis;",
+    "  white-space: nowrap;",
+    "}",
+    ".area-card-pin-order-preview-bar {",
+    "  height: 4px;",
+    "  border-radius: 999px;",
+    "  background: color-mix(in srgb, var(--primary-color, #03a9f4) 30%, transparent);",
+    "  width: 100%;",
     "}",
     `.${BG_SECTION_CLASS} {`,
     "  grid-column: 1 / -1;",
@@ -378,7 +484,8 @@ function isInteractiveEditTarget(path: readonly EventTarget[]): boolean {
       node.classList.contains("area-card-pin-menu") ||
       node.classList.contains("area-card-bg-option") ||
       node.classList.contains("area-card-thermostat-option") ||
-      node.classList.contains("area-card-thermostat-more")
+      node.classList.contains("area-card-thermostat-more") ||
+      node.classList.contains("area-card-pin-order-solo")
     ) {
       return true;
     }
@@ -479,114 +586,6 @@ function isTitleCell(cell: Element): boolean {
   if (cfg?.type === SECTION_TITLE_TYPE) return true;
   return Boolean(cell.querySelector("area-card-section-title, area-card-local-section-title"));
 }
-
-function applyItemWidth(el: HTMLElement, width: PinnedLayoutWidth): void {
-  const half = width === "half";
-  el.style.flex = half ? "1 1 50%" : "1 1 100%";
-  el.style.width = half ? "50%" : "100%";
-  el.style.maxWidth = half ? "50%" : "100%";
-}
-
-function innerHosts(card: HTMLElement): HTMLElement[] {
-  const hosts: HTMLElement[] = [];
-  const roots: ParentNode[] = [];
-  if (card.shadowRoot) roots.push(card.shadowRoot);
-  roots.push(card);
-  for (const root of roots) {
-    for (const child of root.children) {
-      if (!(child instanceof HTMLElement) || !child.localName.includes("-")) continue;
-      hosts.push(child);
-      if (
-        child.localName === "area-card-light-row" ||
-        child.localName === "area-card-device-row" ||
-        child.localName === CAMERA_ROW_TAG
-      ) {
-        const queue: HTMLElement[] = [child];
-        while (queue.length > 0) {
-          const parent = queue.shift()!;
-          for (const nested of parent.children) {
-            if (!(nested instanceof HTMLElement)) continue;
-            if (nested.localName === "area-card-device-row" || nested.localName === CAMERA_ROW_TAG || nested.localName === "hui-card") {
-              if (nested.localName !== "hui-card") hosts.push(nested);
-              queue.push(nested);
-            } else if (nested.localName.includes("-")) {
-              hosts.push(nested);
-            }
-          }
-        }
-      }
-    }
-  }
-  return hosts;
-}
-
-function syncPreviewStyle(root: ParentNode | null | undefined, id: string, text: string | null): void {
-  if (!root) return;
-  const escapedId = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(id) : id;
-  const existing = root.querySelector(`#${escapedId}`);
-  if (!text) {
-    existing?.remove();
-    return;
-  }
-  let style = existing;
-  if (!style || style.localName !== "style") {
-    style = document.createElement("style");
-    style.id = id;
-    root.append(style);
-  }
-  if (style.textContent !== text) style.textContent = text;
-}
-
-function stylePreviewCard(card: HTMLElement, edge: PinnedEdge, sideBySide: boolean, tries = 0): void {
-  card.style.setProperty("margin", "0", "important");
-  const radius = pinnedEdgeRadius(edge);
-  const hosts = innerHosts(card);
-  for (const host of hosts) {
-    host.style.setProperty("margin", "0", "important");
-    host.style.setProperty("display", "block", "important");
-    host.style.setProperty("width", "100%", "important");
-    if (
-      host.localName === "area-card-light-row" ||
-      host.localName === "area-card-device-row" ||
-      host.localName === CAMERA_ROW_TAG
-    ) continue;
-    const root = host.shadowRoot;
-    if (!root) continue;
-    syncPreviewStyle(
-      root,
-      "area-card-pin-flat",
-      `:host{margin:0 !important;display:block !important;width:100% !important}ha-card{margin:0 !important;${radius}}`,
-    );
-    const layout = root.querySelector("area-card-mushroom-card");
-    const ha = root.querySelector("ha-card");
-    const blocks =
-      ha instanceof HTMLElement
-        ? [...ha.children].filter((n): n is HTMLElement => n instanceof HTMLElement)
-        : [];
-    const grid = sideBySide && !(layout instanceof HTMLElement) && blocks.length >= 2;
-    const hostText = sideBySide
-      ? grid
-        ? `${pinnedSideBySideHostStyles()}\n${pinnedSideBySideGridStyles()}`
-        : pinnedSideBySideHostStyles()
-      : null;
-    syncPreviewStyle(root, "area-card-pin-split", hostText);
-    if (layout instanceof HTMLElement) {
-      syncPreviewStyle(layout.shadowRoot, "area-card-pin-split-rows", sideBySide ? pinnedSideBySideStyles() : null);
-    }
-  }
-  const ready = hosts.some(
-    (h) =>
-      h.localName !== "area-card-light-row" &&
-      h.localName !== "area-card-device-row" &&
-      h.localName !== CAMERA_ROW_TAG &&
-      h.shadowRoot?.querySelector("ha-card"),
-  );
-  if (!ready && tries < 30 && card.isConnected && typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(() => stylePreviewCard(card, edge, sideBySide, tries + 1));
-  }
-}
-
-const previewConfigKeys = new WeakMap<HTMLElement, string>();
 
 const MIRRORED_STYLE_PROPS = [
   "display",
@@ -778,51 +777,6 @@ function baseSortableOptions(): SortableOptions {
     fallbackClass: "area-card-dragging",
     chosenClass: "area-card-drag-chosen",
   };
-}
-
-function layoutPinOrderPreview(
-  preview: HTMLElement,
-  orderedIds: readonly string[],
-  popupCards: readonly Record<string, unknown>[],
-  itemById: ReadonlyMap<string, HTMLElement>,
-  soloIds?: ReadonlySet<string> | readonly string[],
-): void {
-  const selected = selectPinnedCards(popupCards, orderedIds);
-  const layout = layoutPinnedCards(selected, soloIds);
-
-  const orderedEls: HTMLElement[] = [];
-  for (let rowIndex = 0; rowIndex < layout.length; rowIndex += 1) {
-    const row = layout[rowIndex];
-    for (let i = 0; i < row.cards.length; i += 1) {
-      const item = row.cards[i];
-      const id = pinEntityId(item.config);
-      if (!id) continue;
-      const slotEl = itemById.get(id);
-      if (!slotEl) continue;
-
-      applyItemWidth(slotEl, item.width);
-      const card = slotEl.querySelector("hui-card") as HTMLElement | null;
-      if (card) {
-        const edge: PinnedEdge = {
-          first: rowIndex === 0,
-          last: rowIndex === layout.length - 1,
-          left: i === 0,
-          right: i === row.cards.length - 1,
-        };
-        stylePreviewCard(card, edge, pinnedRowsSideBySide(item.config, item.width));
-      }
-      orderedEls.push(slotEl);
-    }
-  }
-
-  for (let i = 0; i < orderedEls.length; i += 1) {
-    const el = orderedEls[i];
-    const at = preview.children[i] ?? null;
-    if (at !== el) preview.insertBefore(el, at);
-  }
-  while (preview.children.length > orderedEls.length) {
-    preview.children[preview.children.length - 1]?.remove();
-  }
 }
 
 export interface CardBackgroundOption {
@@ -1170,16 +1124,94 @@ export function syncThermostatCardSection(
   }
 }
 
+interface PinDisplayMeta {
+  label: string;
+  icon: string;
+  isOffWhenOn: boolean;
+  isHalfWidth: boolean;
+}
+
 interface PinOrderState {
   orderedIds: string[];
   solo: string[];
   popupCards: readonly Record<string, unknown>[];
-  itemById: ReadonlyMap<string, HTMLElement>;
+  metaById: ReadonlyMap<string, PinDisplayMeta>;
+  roomName?: string;
+  preview: HTMLElement;
   onReorderPins: (nextOrder: string[], nextSolo: string[]) => void;
+}
+
+interface SoloToggleButton extends HTMLButtonElement {
+  pinEntityId?: string;
+  onToggleSolo?: (entityId: string) => void;
 }
 
 const pinOrderStates = new WeakMap<HTMLElement, PinOrderState>();
 const sectionReorderCallbacks = new WeakMap<HTMLElement, (draggedId: string, scopeIds: string[]) => void>();
+
+const DOMAIN_FALLBACK_ICONS: Record<string, string> = {
+  light: "mdi:lightbulb",
+  switch: "mdi:toggle-switch",
+  climate: "mdi:thermostat",
+  media_player: "mdi:cast",
+  cover: "mdi:window-shutter",
+  fan: "mdi:fan",
+  lock: "mdi:lock",
+  camera: "mdi:cctv",
+  alarm_control_panel: "mdi:shield-home",
+  vacuum: "mdi:robot-vacuum",
+  humidifier: "mdi:air-humidifier",
+  water_heater: "mdi:water-boiler",
+  scene: "mdi:palette",
+  script: "mdi:script-text",
+  automation: "mdi:robot",
+  binary_sensor: "mdi:radiobox-marked",
+  sensor: "mdi:eye",
+  button: "mdi:gesture-tap-button",
+  input_button: "mdi:gesture-tap-button",
+};
+
+function unwrapCardConfig(config: Record<string, unknown>): Record<string, unknown> {
+  let current = config;
+  for (let depth = 0; depth < 4; depth += 1) {
+    const inner = current.card;
+    if (typeof inner !== "object" || inner === null || Array.isArray(inner)) return current;
+    current = inner as Record<string, unknown>;
+  }
+  return current;
+}
+
+function literalText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes("{{") || trimmed.includes("{%")) return null;
+  return trimmed;
+}
+
+function pinDisplayMeta(
+  entityId: string,
+  config: Record<string, unknown>,
+  pins: AreaPins,
+  hass: ClassifierHass,
+  roomName?: string,
+): PinDisplayMeta {
+  const body = unwrapCardConfig(config);
+  const stateObj = hass.states?.[entityId];
+  const rawFriendly = typeof stateObj?.attributes?.friendly_name === "string" ? stateObj.attributes.friendly_name.trim() : "";
+  const strippedFriendly = rawFriendly ? (roomName ? stripRoomName(rawFriendly, roomName) : rawFriendly) : "";
+  const label = literalText(body.name) ?? literalText(body.primary) ?? (strippedFriendly || entityId);
+
+  const stateIcon = typeof stateObj?.attributes?.icon === "string" ? stateObj.attributes.icon.trim() : "";
+  const domain = entityId.split(".")[0] ?? "";
+  const icon = literalText(body.icon) ?? (stateIcon || DOMAIN_FALLBACK_ICONS[domain] || "mdi:bookmark-outline");
+
+  const isOffWhenOn = pinMode(pins, entityId) === "when-on" && !entityPinActive(entityId, stateObj?.state);
+  const grid = config.grid_options;
+  const isHalfWidth = Boolean(
+    grid && typeof grid === "object" && !Array.isArray(grid) && (grid as { columns?: unknown }).columns === 6,
+  );
+  return { label, icon, isOffWhenOn, isHalfWidth };
+}
 
 function containerOrderIds(container: HTMLElement): string[] {
   const ids: string[] = [];
@@ -1193,27 +1225,98 @@ function containerOrderIds(container: HTMLElement): string[] {
   return ids;
 }
 
-function findPinRowIndex(
-  layout: ReturnType<typeof layoutPinnedCards>,
-  entityId: string,
-): { rowIdx: number; partnerId: string | null } {
-  for (let r = 0; r < layout.length; r += 1) {
-    const ids = layout[r].cards
-      .map((c) => pinEntityId(c.config))
-      .filter((id): id is string => Boolean(id));
-    if (ids.includes(entityId)) {
-      const partner = ids.length === 2 ? (ids.find((id) => id !== entityId) ?? null) : null;
-      return { rowIdx: r, partnerId: partner };
+function renderMiniPinPreview(
+  preview: HTMLElement,
+  orderedIds: readonly string[],
+  solo: readonly string[],
+  popupCards: readonly Record<string, unknown>[],
+  metaById: ReadonlyMap<string, PinDisplayMeta>,
+  roomName?: string,
+  activeDragId?: string | null,
+): void {
+  const titleText = roomName?.trim() || "Area";
+  const selected = selectPinnedCards(popupCards, orderedIds);
+  const layout = layoutPinnedCards(selected, solo);
+
+  const sigParts: string[] = [titleText, activeDragId ?? ""];
+  for (const row of layout) {
+    const rowParts: string[] = [];
+    for (const item of row.cards) {
+      const id = pinEntityId(item.config) ?? "";
+      const meta = metaById.get(id);
+      const tall = isDoubleTallPinnedCard(item.config) && !pinnedRowsSideBySide(item.config, item.width);
+      rowParts.push(`${id}:${item.width}:${tall ? 1 : 0}:${meta?.label ?? id}:${meta?.icon ?? ""}:${meta?.isOffWhenOn ? 1 : 0}`);
     }
+    sigParts.push(rowParts.join("|"));
   }
-  return { rowIdx: -1, partnerId: null };
+  const signature = sigParts.join("\n");
+  if (pinPreviewSignatures.get(preview) === signature) return;
+  pinPreviewSignatures.set(preview, signature);
+
+  const titleEl = preview.querySelector(".area-card-pin-order-preview-title");
+  if (titleEl instanceof HTMLElement && titleEl.textContent !== titleText) {
+    titleEl.textContent = titleText;
+  }
+
+  const rowsEl = preview.querySelector(":scope > .area-card-pin-order-preview-rows");
+  if (!(rowsEl instanceof HTMLElement)) return;
+
+  const nextRows: HTMLElement[] = [];
+  for (const row of layout) {
+    const rowEl = document.createElement("div");
+    rowEl.className = "area-card-pin-order-preview-row";
+    for (const item of row.cards) {
+      const id = pinEntityId(item.config);
+      if (!id) continue;
+      const meta = metaById.get(id);
+      const tall = isDoubleTallPinnedCard(item.config) && !pinnedRowsSideBySide(item.config, item.width);
+      const cardEl = document.createElement("div");
+      cardEl.className = "area-card-pin-order-preview-card";
+      cardEl.dataset.previewEntity = id;
+      cardEl.dataset.previewWidth = item.width;
+      if (tall) cardEl.dataset.previewTall = "1";
+      if (meta?.isOffWhenOn) cardEl.dataset.pinWhenOnOff = "1";
+      if (activeDragId && activeDragId === id) cardEl.classList.add("is-active-drag");
+
+      const mainEl = document.createElement("div");
+      mainEl.className = "area-card-pin-order-preview-card-main";
+      const iconEl = document.createElement("ha-icon");
+      iconEl.setAttribute("icon", meta?.icon ?? "mdi:bookmark-outline");
+      iconEl.setAttribute("aria-hidden", "true");
+      const labelEl = document.createElement("span");
+      labelEl.className = "area-card-pin-order-preview-card-label";
+      labelEl.textContent = meta?.label ?? id;
+      mainEl.append(iconEl, labelEl);
+      cardEl.append(mainEl);
+
+      if (tall) {
+        const barEl = document.createElement("div");
+        barEl.className = "area-card-pin-order-preview-bar";
+        cardEl.append(barEl);
+      }
+      rowEl.append(cardEl);
+    }
+    nextRows.push(rowEl);
+  }
+  rowsEl.replaceChildren(...nextRows);
 }
 
-function isHalfWidthCard(popupCards: readonly Record<string, unknown>[], entityId: string): boolean {
-  const card = selectPinnedCards(popupCards, [entityId])[0];
-  if (!card) return false;
-  const grid = card.grid_options;
-  return Boolean(grid && typeof grid === "object" && !Array.isArray(grid) && (grid as { columns?: unknown }).columns === 6);
+function updateSoloButtonState(btn: SoloToggleButton, isSolo: boolean): void {
+  const icon = btn.querySelector("ha-icon");
+  const nextIcon = isSolo ? "mdi:view-column-outline" : "mdi:arrow-expand-horizontal";
+  const nextTitle = isSolo ? "Allow side-by-side pairing" : "Use full row";
+  if (icon && icon.getAttribute("icon") !== nextIcon) icon.setAttribute("icon", nextIcon);
+  if (btn.getAttribute("title") !== nextTitle) btn.setAttribute("title", nextTitle);
+  if (btn.getAttribute("aria-label") !== nextTitle) btn.setAttribute("aria-label", nextTitle);
+  const pressed = isSolo ? "true" : "false";
+  if (btn.getAttribute("aria-pressed") !== pressed) btn.setAttribute("aria-pressed", pressed);
+  if (isSolo) {
+    btn.classList.add("is-solo");
+    if (btn.dataset.solo !== "1") btn.dataset.solo = "1";
+  } else {
+    btn.classList.remove("is-solo");
+    if (btn.dataset.solo !== undefined) delete btn.dataset.solo;
+  }
 }
 
 export function syncPinOrderSection(
@@ -1223,6 +1326,7 @@ export function syncPinOrderSection(
     pins: AreaPins;
     popupCards: readonly Record<string, unknown>[];
     hass: ClassifierHass;
+    roomName?: string;
     onReorderPins: (nextOrder: string[], nextSolo: string[]) => void;
   },
 ): void {
@@ -1235,12 +1339,10 @@ export function syncPinOrderSection(
   const existing = grid.querySelector(`:scope > .${PIN_ORDER_CLASS}`);
   const orderedIds = pinnedOrder(options.pins);
   if (!options.editing || orderedIds.length < 2) {
-    const oldPreview = existing?.querySelector(":scope > .area-card-pin-order-preview");
-    if (oldPreview instanceof HTMLElement) {
-      const pair = pinOrderSortables.get(oldPreview);
-      pair?.main.destroy();
-      pair?.newRow.destroy();
-      pinOrderSortables.delete(oldPreview);
+    const oldList = existing?.querySelector(".area-card-pin-order-list");
+    if (oldList instanceof HTMLElement) {
+      pinOrderSortables.get(oldList)?.destroy();
+      pinOrderSortables.delete(oldList);
     }
     existing?.remove();
     return;
@@ -1258,11 +1360,30 @@ export function syncPinOrderSection(
     const title = document.createElement("h1");
     title.textContent = "Pin Order";
     header.append(icon, title);
+
+    const body = document.createElement("div");
+    body.className = "area-card-pin-order-body";
+
+    const list = document.createElement("div");
+    list.className = "area-card-pin-order-list";
+
     const preview = document.createElement("div");
     preview.className = "area-card-pin-order-preview";
-    const newRow = document.createElement("div");
-    newRow.className = PIN_NEW_ROW_CLASS;
-    section.append(header, preview, newRow);
+    const previewHeader = document.createElement("div");
+    previewHeader.className = "area-card-pin-order-preview-header";
+    const previewTitle = document.createElement("span");
+    previewTitle.className = "area-card-pin-order-preview-title";
+    const previewDots = document.createElement("span");
+    previewDots.className = "area-card-pin-order-preview-dots";
+    previewDots.setAttribute("aria-hidden", "true");
+    previewDots.append(document.createElement("span"), document.createElement("span"), document.createElement("span"));
+    previewHeader.append(previewTitle, previewDots);
+    const previewRows = document.createElement("div");
+    previewRows.className = "area-card-pin-order-preview-rows";
+    preview.append(previewHeader, previewRows);
+
+    body.append(list, preview);
+    section.append(header, body);
   }
   const thermostatSection = grid.querySelector(`:scope > .${THERMOSTAT_SECTION_CLASS}`);
   const bgSection = grid.querySelector(`:scope > .${BG_SECTION_CLASS}`);
@@ -1272,181 +1393,220 @@ export function syncPinOrderSection(
     : grid.firstElementChild;
   if (anchor !== section) grid.insertBefore(section, anchor);
 
-  const preview = section.querySelector(":scope > .area-card-pin-order-preview");
-  if (!(preview instanceof HTMLElement)) return;
-  const existingNewRow = section.querySelector(`:scope > .${PIN_NEW_ROW_CLASS}`);
-  let dropRowEl: HTMLElement;
-  if (existingNewRow instanceof HTMLElement) {
-    dropRowEl = existingNewRow;
-  } else {
-    dropRowEl = document.createElement("div");
-    dropRowEl.className = PIN_NEW_ROW_CLASS;
-    section.append(dropRowEl);
-  }
+  const body = section.querySelector(":scope > .area-card-pin-order-body");
+  if (!(body instanceof HTMLElement)) return;
+  const list = body.querySelector(":scope > .area-card-pin-order-list");
+  const preview = body.querySelector(":scope > .area-card-pin-order-preview");
+  if (!(list instanceof HTMLElement) || !(preview instanceof HTMLElement)) return;
   const sectionEl = section;
 
   const selected = selectPinnedCards(options.popupCards, orderedIds);
-  const existingItems = new Map<string, HTMLElement>();
-  for (const el of section.querySelectorAll<HTMLElement>("[data-pin-order-entity]")) {
-    const id = el.dataset.pinOrderEntity;
-    if (id) existingItems.set(id, el);
-  }
-
-  const itemById = new Map<string, HTMLElement>();
+  const metaById = new Map<string, PinDisplayMeta>();
+  let halfWidthCount = 0;
   for (const config of selected) {
     const id = pinEntityId(config);
     if (!id) continue;
-    let itemEl = existingItems.get(id);
-    if (!itemEl) {
-      itemEl = document.createElement("div");
-      itemEl.className = "area-card-pin-order-item";
-      itemEl.dataset.pinOrderEntity = id;
-      const card = document.createElement("hui-card") as PinnedCardElement;
-      card.hass = options.hass;
-      card.config = config;
-      previewConfigKeys.set(card, JSON.stringify(config));
-      void card.load?.();
-      itemEl.append(card);
+    const meta = pinDisplayMeta(id, config, options.pins, options.hass, options.roomName);
+    metaById.set(id, meta);
+    if (meta.isHalfWidth) halfWidthCount += 1;
+  }
+
+  const initialSoloList = [...(options.pins.solo ?? [])];
+  const soloSet = new Set(initialSoloList);
+
+  const existingChips = new Map<string, HTMLElement>();
+  for (const child of list.children) {
+    if (!(child instanceof HTMLElement)) continue;
+    const id = child.dataset.pinOrderEntity;
+    if (id) existingChips.set(id, child);
+  }
+
+  const toggleSolo = (entityId: string) => {
+    const state = pinOrderStates.get(list);
+    if (!state) return;
+    const nextSoloSet = new Set(state.solo);
+    if (nextSoloSet.has(entityId)) nextSoloSet.delete(entityId);
+    else nextSoloSet.add(entityId);
+    const nextSolo = [...nextSoloSet];
+    state.solo = nextSolo;
+    const chip = [...list.children].find(
+      (el): el is HTMLElement => el instanceof HTMLElement && el.dataset.pinOrderEntity === entityId,
+    );
+    const soloBtn = chip?.querySelector(":scope > .area-card-pin-order-solo");
+    if (soloBtn instanceof HTMLElement) {
+      updateSoloButtonState(soloBtn as SoloToggleButton, nextSoloSet.has(entityId));
+    }
+    renderMiniPinPreview(state.preview, state.orderedIds, nextSolo, state.popupCards, state.metaById, state.roomName);
+    state.onReorderPins(state.orderedIds, nextSolo);
+  };
+
+  const orderedChips: HTMLElement[] = [];
+  for (const config of selected) {
+    const id = pinEntityId(config);
+    if (!id) continue;
+    const meta = metaById.get(id)!;
+    let chipEl = existingChips.get(id);
+    if (!chipEl) {
+      chipEl = document.createElement("div");
+      chipEl.className = "area-card-pin-order-chip";
+      chipEl.dataset.pinOrderEntity = id;
+
+      const handleEl = document.createElement("ha-icon");
+      handleEl.className = "area-card-pin-order-chip-handle";
+      handleEl.setAttribute("icon", "mdi:drag-vertical");
+      handleEl.setAttribute("aria-hidden", "true");
+
+      const iconEl = document.createElement("ha-icon");
+      iconEl.className = "area-card-pin-order-chip-icon";
+      iconEl.setAttribute("icon", meta.icon);
+      iconEl.setAttribute("aria-hidden", "true");
+
+      const labelEl = document.createElement("span");
+      labelEl.className = "area-card-pin-order-chip-label";
+      labelEl.textContent = meta.label;
+
+      chipEl.append(handleEl, iconEl, labelEl);
     } else {
-      const card = itemEl.querySelector("hui-card") as PinnedCardElement | null;
-      if (card) {
-        card.hass = options.hass;
-        const key = JSON.stringify(config);
-        if (previewConfigKeys.get(card) !== key) {
-          card.config = config;
-          previewConfigKeys.set(card, key);
-        }
-      }
+      const iconEl = chipEl.querySelector(":scope > .area-card-pin-order-chip-icon");
+      if (iconEl && iconEl.getAttribute("icon") !== meta.icon) iconEl.setAttribute("icon", meta.icon);
+      const labelEl = chipEl.querySelector(":scope > .area-card-pin-order-chip-label");
+      if (labelEl && labelEl.textContent !== meta.label) labelEl.textContent = meta.label;
     }
 
-    const isOffWhenOn =
-      pinMode(options.pins, id) === "when-on" &&
-      !entityPinActive(id, options.hass.states?.[id]?.state);
-    let badge = itemEl.querySelector(":scope > .area-card-pin-order-badge");
-    if (isOffWhenOn) {
-      if (itemEl.dataset.pinWhenOnOff !== "1") itemEl.dataset.pinWhenOnOff = "1";
+    let badge = chipEl.querySelector(":scope > .area-card-pin-order-badge");
+    if (meta.isOffWhenOn) {
+      if (chipEl.dataset.pinWhenOnOff !== "1") chipEl.dataset.pinWhenOnOff = "1";
       if (!badge) {
         badge = document.createElement("span");
         badge.className = "area-card-pin-order-badge";
         badge.textContent = "While on";
-        itemEl.append(badge);
+        const soloBtn = chipEl.querySelector(":scope > .area-card-pin-order-solo");
+        chipEl.insertBefore(badge, soloBtn);
       }
     } else {
-      if (itemEl.dataset.pinWhenOnOff !== undefined) delete itemEl.dataset.pinWhenOnOff;
+      if (chipEl.dataset.pinWhenOnOff !== undefined) delete chipEl.dataset.pinWhenOnOff;
       badge?.remove();
     }
-    itemById.set(id, itemEl);
+
+    const showSoloBtn = meta.isHalfWidth && (halfWidthCount >= 2 || soloSet.has(id));
+    let soloBtn = chipEl.querySelector(":scope > .area-card-pin-order-solo") as SoloToggleButton | null;
+    if (showSoloBtn) {
+      if (!soloBtn) {
+        soloBtn = document.createElement("button") as SoloToggleButton;
+        soloBtn.type = "button";
+        soloBtn.className = "area-card-pin-order-solo";
+        const btnIcon = document.createElement("ha-icon");
+        btnIcon.setAttribute("aria-hidden", "true");
+        soloBtn.append(btnIcon);
+        soloBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          if (soloBtn?.pinEntityId) soloBtn.onToggleSolo?.(soloBtn.pinEntityId);
+        });
+        chipEl.append(soloBtn);
+      }
+      soloBtn.pinEntityId = id;
+      soloBtn.onToggleSolo = toggleSolo;
+      updateSoloButtonState(soloBtn, soloSet.has(id));
+    } else {
+      soloBtn?.remove();
+    }
+
+    orderedChips.push(chipEl);
   }
 
-  const initialSoloList = [...(options.pins.solo ?? [])];
-  layoutPinOrderPreview(preview, orderedIds, options.popupCards, itemById, initialSoloList);
-  while (dropRowEl.firstElementChild) {
-    dropRowEl.firstElementChild.remove();
+  for (let i = 0; i < orderedChips.length; i += 1) {
+    const chip = orderedChips[i];
+    const at = list.children[i] ?? null;
+    if (at !== chip) list.insertBefore(chip, at);
   }
-  pinOrderStates.set(preview, {
+  while (list.children.length > orderedChips.length) {
+    list.children[list.children.length - 1]?.remove();
+  }
+
+  renderMiniPinPreview(preview, orderedIds, initialSoloList, options.popupCards, metaById, options.roomName);
+
+  pinOrderStates.set(list, {
     orderedIds: [...orderedIds],
     solo: initialSoloList,
     popupCards: options.popupCards,
-    itemById,
+    metaById,
+    roomName: options.roomName,
+    preview,
     onReorderPins: options.onReorderPins,
   });
 
-  if (!pinOrderSortables.has(preview)) {
-    const groupName = `area-card-pin-order-${(pinGroupCounter += 1)}`;
+  if (!pinOrderSortables.has(list)) {
     let initialOrder: string[] = [];
-    let initialSolo: string[] = [];
     let draggedId = "";
-    let startPartnerId: string | null = null;
 
-    const main = sortableFactory(preview, {
+    const sortable = sortableFactory(list, {
       ...baseSortableOptions(),
-      group: { name: groupName, pull: true, put: true },
-      draggable: ".area-card-pin-order-item",
+      direction: "vertical",
+      draggable: ".area-card-pin-order-chip",
+      filter: ".area-card-pin-order-solo",
+      preventOnFilter: false,
       onStart: (evt) => {
         hydrateSortableGhost(evt.item);
         activeDragGrids.add(grid);
         sectionEl.classList.add("is-dragging");
-        const state = pinOrderStates.get(preview);
-        initialOrder = state ? [...state.orderedIds] : containerOrderIds(preview);
-        initialSolo = state ? [...state.solo] : [];
+        const state = pinOrderStates.get(list);
+        initialOrder = state ? [...state.orderedIds] : containerOrderIds(list);
         draggedId = evt.item instanceof HTMLElement ? (evt.item.dataset.pinOrderEntity ?? "") : "";
-        startPartnerId = null;
         if (state && draggedId) {
-          const layout = layoutPinnedCards(selectPinnedCards(state.popupCards, initialOrder), initialSolo);
-          startPartnerId = findPinRowIndex(layout, draggedId).partnerId;
+          renderMiniPinPreview(
+            state.preview,
+            initialOrder,
+            state.solo,
+            state.popupCards,
+            state.metaById,
+            state.roomName,
+            draggedId,
+          );
         }
       },
-      onEnd: (evt) => {
+      onChange: () => {
+        const state = pinOrderStates.get(list);
+        if (!state) return;
+        const liveOrder = containerOrderIds(list);
+        renderMiniPinPreview(
+          state.preview,
+          liveOrder,
+          state.solo,
+          state.popupCards,
+          state.metaById,
+          state.roomName,
+          draggedId || null,
+        );
+      },
+      onEnd: () => {
         activeDragGrids.delete(grid);
         sectionEl.classList.remove("is-dragging");
-        const state = pinOrderStates.get(preview);
+        const state = pinOrderStates.get(list);
+        draggedId = "";
         if (!state) return;
 
-        const droppedInNewRow =
-          evt.to === dropRowEl ||
-          (evt.item instanceof HTMLElement && evt.item.parentElement === dropRowEl);
-        const nextOrder = [...containerOrderIds(preview), ...containerOrderIds(dropRowEl)];
+        const nextOrder = containerOrderIds(list);
+        renderMiniPinPreview(
+          state.preview,
+          nextOrder,
+          state.solo,
+          state.popupCards,
+          state.metaById,
+          state.roomName,
+          null,
+        );
+        state.orderedIds = [...nextOrder];
+
         const orderChanged =
           nextOrder.length === initialOrder.length &&
           nextOrder.some((v, idx) => v !== initialOrder[idx]);
-
-        const nextSoloSet = new Set(initialSolo);
-        if (draggedId && isHalfWidthCard(state.popupCards, draggedId)) {
-          if (droppedInNewRow) {
-            nextSoloSet.add(draggedId);
-          } else if (startPartnerId) {
-            const idxDragged = nextOrder.indexOf(draggedId);
-            const idxPartner = nextOrder.indexOf(startPartnerId);
-            const separated = idxDragged !== -1 && idxPartner !== -1 && Math.abs(idxDragged - idxPartner) > 1;
-            const layout = layoutPinnedCards(selectPinnedCards(state.popupCards, nextOrder), nextSoloSet);
-            const draggedPos = findPinRowIndex(layout, draggedId);
-            const partnerPos = findPinRowIndex(layout, startPartnerId);
-            if (separated || draggedPos.rowIdx !== partnerPos.rowIdx) {
-              nextSoloSet.add(draggedId);
-            }
-          } else if (orderChanged && nextSoloSet.has(draggedId)) {
-            const candidateSolo = new Set(nextSoloSet);
-            candidateSolo.delete(draggedId);
-            const candidateLayout = layoutPinnedCards(
-              selectPinnedCards(state.popupCards, nextOrder),
-              candidateSolo,
-            );
-            const candidatePartner = findPinRowIndex(candidateLayout, draggedId).partnerId;
-            if (candidatePartner) {
-              const idxDragged = nextOrder.indexOf(draggedId);
-              const idxPartner = nextOrder.indexOf(candidatePartner);
-              if (idxDragged !== -1 && idxPartner !== -1 && Math.abs(idxDragged - idxPartner) === 1) {
-                nextSoloSet.delete(draggedId);
-              }
-            }
-          }
-        }
-
-        const nextSolo = [...nextSoloSet];
-        layoutPinOrderPreview(preview, nextOrder, state.popupCards, state.itemById, nextSolo);
-        while (dropRowEl.firstElementChild) {
-          dropRowEl.firstElementChild.remove();
-        }
-        state.orderedIds = [...nextOrder];
-        state.solo = [...nextSolo];
-
-        const soloChanged =
-          nextSolo.length !== initialSolo.length ||
-          nextSolo.some((v, idx) => v !== initialSolo[idx]);
-        if (orderChanged || soloChanged) {
-          state.onReorderPins(nextOrder, nextSolo);
+        if (orderChanged) {
+          state.onReorderPins(nextOrder, state.solo);
         }
       },
     });
 
-    const newRow = sortableFactory(dropRowEl, {
-      ...baseSortableOptions(),
-      group: { name: groupName, pull: true, put: true },
-      draggable: ".area-card-pin-order-item",
-      emptyInsertThreshold: 28,
-    });
-
-    pinOrderSortables.set(preview, { main, newRow });
+    pinOrderSortables.set(list, sortable);
   }
 }
 

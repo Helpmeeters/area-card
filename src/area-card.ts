@@ -1213,6 +1213,7 @@ class AreaCard extends HTMLElement {
           pins: this.effectivePins(areaId, instanceId),
           popupCards: this.popupCards,
           hass: this._hass,
+          roomName: this.roomName,
           onReorderPins: (nextOrder, nextSolo) => this.pinsReordered(areaId, nextOrder, nextSolo),
         });
       }

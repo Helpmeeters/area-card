@@ -287,12 +287,14 @@ describe("popup-edit pure helpers", () => {
     assert.deepEqual(reorderIds(["a", "b"], "x", "b"), ["a", "b"]);
   });
 
-  it("keeps the floating wrapper transparent without artificial outlines and shows the new-row zone while dragging", () => {
+  it("keeps the floating wrapper transparent without artificial outlines and lays out Pin Order as chips beside a mini preview", () => {
     const css = popupEditStyles();
     const draggingBlock = css.slice(css.indexOf(".area-card-dragging {"), css.indexOf(".area-card-drag-placeholder {"));
     assert.ok(draggingBlock.includes("outline: none !important;"));
     assert.equal(draggingBlock.includes("var(--primary-color"), false);
-    assert.ok(css.includes(".area-card-pin-order-section.is-dragging > .area-card-pin-new-row"));
+    assert.ok(css.includes(".area-card-pin-order-body {"));
+    assert.ok(css.includes(".area-card-pin-order-chip {"));
+    assert.ok(css.includes(".area-card-pin-order-preview {"));
   });
 });
 
@@ -376,43 +378,57 @@ describe("popup-edit DOM behavior", () => {
     return ev;
   }
 
-  it("renders Pin Order only when editing and always+whenOn >= 2 (excluding background), with dimmed While on badge", () => {
+  it("renders Pin Order only when editing and always+whenOn >= 2 (excluding background), as draggable chips beside a mini preview", () => {
     const { root, grid } = makePopupRoot();
     const firstCard = new FakeElement("div");
     firstCard.className = "card";
     grid.append(firstCard);
 
     const popupCards = [
-      { type: "custom:area-card-mushroom-entity-card", entity: "light.a", grid_options: { columns: 6 } },
+      { type: "custom:area-card-mushroom-light-card", entity: "light.a", show_brightness_control: true, grid_options: { columns: 6 } },
       { type: "custom:area-card-mushroom-entity-card", entity: "media_player.tv", grid_options: { columns: 6 } },
       { type: "picture-entity", entity: "camera.front", grid_options: { columns: 12 } },
     ];
     const hass: ClassifierHass = {
       states: {
-        "light.a": { state: "on", attributes: {} },
-        "media_player.tv": { state: "off", attributes: {} },
+        "light.a": { state: "on", attributes: { friendly_name: "Living Room Corner Lamp" } },
+        "media_player.tv": { state: "off", attributes: { friendly_name: "Living Room TV" } },
         "camera.front": { state: "idle", attributes: {} },
       },
     };
 
     const twoPins: AreaPins = { always: ["light.a"], whenOn: ["media_player.tv"], background: ["camera.front"] };
-    syncPinOrderSection(root, { editing: false, pins: twoPins, popupCards, hass, onReorderPins: () => {} });
+    syncPinOrderSection(root, { editing: false, pins: twoPins, popupCards, hass, roomName: "Living Room", onReorderPins: () => {} });
     assert.equal(grid.querySelector(".area-card-pin-order-section"), null);
 
     const onePinAndBg: AreaPins = { always: ["light.a"], whenOn: [], background: ["camera.front"] };
-    syncPinOrderSection(root, { editing: true, pins: onePinAndBg, popupCards, hass, onReorderPins: () => {} });
+    syncPinOrderSection(root, { editing: true, pins: onePinAndBg, popupCards, hass, roomName: "Living Room", onReorderPins: () => {} });
     assert.equal(grid.querySelector(".area-card-pin-order-section"), null);
 
-    syncPinOrderSection(root, { editing: true, pins: twoPins, popupCards, hass, onReorderPins: () => {} });
+    syncPinOrderSection(root, { editing: true, pins: twoPins, popupCards, hass, roomName: "Living Room", onReorderPins: () => {} });
     const section = grid.firstElementChild;
     assert.ok(section?.classList.contains("area-card-pin-order-section"));
-    assert.ok(section.querySelector(".area-card-pin-new-row"));
-    const items = section.querySelectorAll(".area-card-pin-order-item");
-    assert.equal(items.length, 2);
-    assert.equal(items[0].style.width, "50%");
-    assert.equal(items[1].style.width, "50%");
-    assert.equal(items[1].dataset.pinWhenOnOff, "1");
-    assert.equal(items[1].querySelector(".area-card-pin-order-badge")?.textContent, "While on");
+    // No live hui-card widgets inside Pin Order
+    assert.equal(section.querySelector("hui-card"), null);
+
+    const chips = section.querySelectorAll(".area-card-pin-order-chip");
+    assert.equal(chips.length, 2);
+    assert.equal(chips[0].querySelector(".area-card-pin-order-chip-label")?.textContent, "Corner Lamp");
+    assert.equal(chips[1].querySelector(".area-card-pin-order-chip-label")?.textContent, "TV");
+    assert.equal(chips[1].dataset.pinWhenOnOff, "1");
+    assert.equal(chips[1].querySelector(".area-card-pin-order-badge")?.textContent, "While on");
+
+    const preview = section.querySelector(".area-card-pin-order-preview")!;
+    assert.ok(preview);
+    assert.equal(preview.querySelector(".area-card-pin-order-preview-title")?.textContent, "Living Room");
+    const rows = preview.querySelectorAll(".area-card-pin-order-preview-row");
+    assert.equal(rows.length, 1);
+    const previewCards = rows[0].querySelectorAll(".area-card-pin-order-preview-card");
+    assert.equal(previewCards.length, 2);
+    assert.equal(previewCards[0].dataset.previewWidth, "half");
+    assert.equal(previewCards[0].dataset.previewTall, "1");
+    assert.equal(previewCards[1].dataset.previewWidth, "half");
+    assert.equal(previewCards[1].dataset.pinWhenOnOff, "1");
   });
 
   it("marks draggable entity rows per section/group scope, configures SortableJS without drag handles, and enforces scope onMove", () => {
@@ -665,22 +681,20 @@ describe("popup-edit DOM behavior", () => {
 
   it("mirrors shadow DOM and slot attributes into Sortable.ghost so dragged cards look natural", () => {
     const { root, grid } = makePopupRoot();
-    const popupCards = [
-      { type: "custom:area-card-mushroom-entity-card", entity: "light.a", grid_options: { columns: 6 } },
-      { type: "custom:area-card-mushroom-entity-card", entity: "light.b", grid_options: { columns: 6 } },
-    ];
-    const hass: ClassifierHass = {
-      states: {
-        "light.a": { state: "on", attributes: {} },
-        "light.b": { state: "on", attributes: {} },
-      },
-    };
-    const pins: AreaPins = { always: ["light.a", "light.b"], whenOn: [], background: [] };
-    syncPinOrderSection(root, { editing: true, pins, popupCards, hass, onReorderPins: () => {} });
+    const cellA = new FakeElement("div");
+    cellA.className = "card";
+    const huiCard = new FakeElement("hui-card");
+    huiCard.config = { type: "custom:area-card-mushroom-entity-card", entity: "light.a" };
+    cellA.append(huiCard);
+    const cellB = new FakeElement("div");
+    cellB.className = "card";
+    const huiCardB = new FakeElement("hui-card");
+    huiCardB.config = { type: "custom:area-card-mushroom-entity-card", entity: "light.b" };
+    cellB.append(huiCardB);
+    grid.append(cellA, cellB);
 
-    const preview = grid.querySelector(".area-card-pin-order-preview")!;
-    const itemA = preview.children[0];
-    const huiCard = itemA.querySelector("hui-card")!;
+    syncSectionDragOrder(root, { editing: true, onReorderScope: () => {} });
+
     const cardSr = huiCard.attachShadow();
     const mush = new FakeElement("area-card-mushroom-template-card");
     const mushSr = mush.attachShadow();
@@ -705,9 +719,9 @@ describe("popup-edit DOM behavior", () => {
     const prevGhost = Sortable.ghost;
     (Sortable as unknown as { ghost: unknown }).ghost = fakeGhost;
     try {
-      const mainSortable = sortables.find((s) => s.el === preview && !s.destroyed)!;
-      mainSortable.options.onStart?.({ item: itemA as unknown as HTMLElement } as SortableEvent);
-      mainSortable.options.onEnd?.({ item: itemA as unknown as HTMLElement, to: preview as unknown as HTMLElement } as SortableEvent);
+      const gridSortable = sortables.find((s) => s.el === grid && !s.destroyed)!;
+      gridSortable.options.onStart?.({ item: cellA as unknown as HTMLElement } as SortableEvent);
+      gridSortable.options.onEnd?.({ item: cellA as unknown as HTMLElement, to: grid as unknown as HTMLElement } as SortableEvent);
     } finally {
       (Sortable as unknown as { ghost: unknown }).ghost = prevGhost;
     }
@@ -729,7 +743,7 @@ describe("popup-edit DOM behavior", () => {
     );
   });
 
-  it("keeps the new-row drop zone visible during drag, splits lamps dragged under a full-width TV or into new-row, and re-pairs when dragged back", () => {
+  it("reorders chips vertically, live-updates the miniature layout preview during drag, and toggles full-row solo mode", () => {
     const { root, grid } = makePopupRoot();
     const popupCards = [
       { type: "custom:area-card-mushroom-entity-card", entity: "light.corner", grid_options: { columns: 6 } },
@@ -738,9 +752,9 @@ describe("popup-edit DOM behavior", () => {
     ];
     const hass: ClassifierHass = {
       states: {
-        "light.corner": { state: "on", attributes: {} },
-        "light.work": { state: "on", attributes: {} },
-        "media_player.tv": { state: "on", attributes: {} },
+        "light.corner": { state: "on", attributes: { friendly_name: "Corner Lamp" } },
+        "light.work": { state: "on", attributes: { friendly_name: "Work Lamp" } },
+        "media_player.tv": { state: "on", attributes: { friendly_name: "TV" } },
       },
     };
     const pins: AreaPins = {
@@ -755,69 +769,94 @@ describe("popup-edit DOM behavior", () => {
       pins,
       popupCards,
       hass,
+      roomName: "Office",
       onReorderPins: (order, solo) => {
         commits.push({ order, solo });
       },
     });
 
     const section = grid.querySelector(".area-card-pin-order-section")!;
+    const list = section.querySelector(".area-card-pin-order-list")!;
     const preview = section.querySelector(".area-card-pin-order-preview")!;
-    const newRowEl = section.querySelector(".area-card-pin-new-row")!;
-    const mainSortable = sortables.find((s) => s.el === preview && !s.destroyed)!;
-    const newRowSortable = sortables.find((s) => s.el === newRowEl && !s.destroyed)!;
-    assert.ok(mainSortable);
-    assert.ok(newRowSortable);
+    const listSortable = sortables.find((s) => s.el === list && !s.destroyed)!;
+    assert.ok(listSortable);
+    assert.equal(listSortable.options.direction, "vertical");
+    assert.equal(listSortable.options.draggable, ".area-card-pin-order-chip");
 
-    const [itemCorner, itemWork, itemTv] = preview.children;
-    assert.equal(itemCorner.style.width, "50%");
-    assert.equal(itemWork.style.width, "50%");
-    assert.equal(itemTv.style.width, "100%");
+    const [chipCorner, chipWork, chipTv] = list.children;
+    // Initial mini preview: row 0 = [corner (half), work (half)], row 1 = [tv (full)]
+    let previewRows = preview.querySelectorAll(".area-card-pin-order-preview-row");
+    assert.equal(previewRows.length, 2);
+    assert.deepEqual(
+      previewRows[0].querySelectorAll(".area-card-pin-order-preview-card").map((el) => el.dataset.previewEntity),
+      ["light.corner", "light.work"],
+    );
+    assert.deepEqual(
+      previewRows[1].querySelectorAll(".area-card-pin-order-preview-card").map((el) => el.dataset.previewEntity),
+      ["media_player.tv"],
+    );
 
-    // 1. Horizontal swap within the same row keeps them paired (solo stays [])
-    mainSortable.options.onStart?.({ item: itemWork as unknown as HTMLElement } as SortableEvent);
+    // 1. Drag TV to the top: onStart highlights it, onChange live-updates preview, onEnd commits
+    listSortable.options.onStart?.({ item: chipTv as unknown as HTMLElement } as SortableEvent);
     assert.equal(section.classList.contains("is-dragging"), true);
-    preview.insertBefore(itemWork, itemCorner);
-    mainSortable.options.onEnd?.({ item: itemWork as unknown as HTMLElement, to: preview as unknown as HTMLElement } as SortableEvent);
+    assert.equal(
+      preview.querySelector('[data-preview-entity="media_player.tv"]')?.classList.contains("is-active-drag"),
+      true,
+    );
+
+    list.insertBefore(chipTv, chipCorner);
+    listSortable.options.onChange?.({ item: chipTv as unknown as HTMLElement } as SortableEvent);
+    previewRows = preview.querySelectorAll(".area-card-pin-order-preview-row");
+    assert.deepEqual(
+      previewRows[0].querySelectorAll(".area-card-pin-order-preview-card").map((el) => el.dataset.previewEntity),
+      ["media_player.tv"],
+    );
+    assert.deepEqual(
+      previewRows[1].querySelectorAll(".area-card-pin-order-preview-card").map((el) => el.dataset.previewEntity),
+      ["light.corner", "light.work"],
+    );
+
+    listSortable.options.onEnd?.({ item: chipTv as unknown as HTMLElement, to: list as unknown as HTMLElement } as SortableEvent);
     assert.equal(section.classList.contains("is-dragging"), false);
+    assert.equal(
+      preview.querySelector('[data-preview-entity="media_player.tv"]')?.classList.contains("is-active-drag"),
+      false,
+    );
     assert.deepEqual(commits.at(-1), {
-      order: ["light.work", "light.corner", "media_player.tv"],
+      order: ["media_player.tv", "light.corner", "light.work"],
       solo: [],
     });
 
-    // 2. Dragging Corner Lamp into the always-visible newRowEl puts it under the TV as solo
-    mainSortable.options.onStart?.({ item: itemCorner as unknown as HTMLElement } as SortableEvent);
-    assert.equal(section.classList.contains("is-dragging"), true);
-    newRowEl.append(itemCorner);
-    mainSortable.options.onEnd?.({ item: itemCorner as unknown as HTMLElement, to: newRowEl as unknown as HTMLElement } as SortableEvent);
+    // 2. Toggle solo on Corner Lamp via chip's row-width button -> splits into 3 rows
+    assert.equal(chipTv.querySelector(".area-card-pin-order-solo"), null);
+    const cornerSoloBtn = chipCorner.querySelector(".area-card-pin-order-solo")!;
+    assert.ok(cornerSoloBtn);
+    cornerSoloBtn.dispatchEvent(makeEvent("click", [cornerSoloBtn, chipCorner, list, section, grid, root]));
+    assert.equal(cornerSoloBtn.classList.contains("is-solo"), true);
     assert.deepEqual(commits.at(-1), {
-      order: ["light.work", "media_player.tv", "light.corner"],
+      order: ["media_player.tv", "light.corner", "light.work"],
       solo: ["light.corner"],
     });
-    assert.equal(newRowEl.children.length, 0);
-    assert.equal(itemWork.style.width, "100%");
-    assert.equal(itemCorner.style.width, "100%");
+    previewRows = preview.querySelectorAll(".area-card-pin-order-preview-row");
+    assert.equal(previewRows.length, 3);
+    assert.equal(
+      previewRows[1].querySelector(".area-card-pin-order-preview-card")?.dataset.previewWidth,
+      "expanded-full",
+    );
+    assert.equal(
+      previewRows[2].querySelector(".area-card-pin-order-preview-card")?.dataset.previewWidth,
+      "expanded-full",
+    );
 
-    // 3. Dragging solo Corner Lamp back up next to unpaired Work Lamp re-pairs them!
-    mainSortable.options.onStart?.({ item: itemCorner as unknown as HTMLElement } as SortableEvent);
-    preview.insertBefore(itemCorner, itemTv);
-    mainSortable.options.onEnd?.({ item: itemCorner as unknown as HTMLElement, to: preview as unknown as HTMLElement } as SortableEvent);
+    // 3. Toggle solo off again -> re-pairs Corner + Work on one row
+    cornerSoloBtn.dispatchEvent(makeEvent("click", [cornerSoloBtn, chipCorner, list, section, grid, root]));
+    assert.equal(cornerSoloBtn.classList.contains("is-solo"), false);
     assert.deepEqual(commits.at(-1), {
-      order: ["light.work", "light.corner", "media_player.tv"],
+      order: ["media_player.tv", "light.corner", "light.work"],
       solo: [],
     });
-    assert.equal(itemWork.style.width, "50%");
-    assert.equal(itemCorner.style.width, "50%");
-
-    // 4. Dragging Work Lamp directly below TV inside preview (without hitting newRowEl) ALSO splits it under TV!
-    mainSortable.options.onStart?.({ item: itemWork as unknown as HTMLElement } as SortableEvent);
-    preview.append(itemWork);
-    mainSortable.options.onEnd?.({ item: itemWork as unknown as HTMLElement, to: preview as unknown as HTMLElement } as SortableEvent);
-    assert.deepEqual(commits.at(-1), {
-      order: ["light.corner", "media_player.tv", "light.work"],
-      solo: ["light.work"],
-    });
-    assert.equal(itemCorner.style.width, "100%");
-    assert.equal(itemWork.style.width, "100%");
+    previewRows = preview.querySelectorAll(".area-card-pin-order-preview-row");
+    assert.equal(previewRows.length, 2);
   });
 
   const sampleThermostatCards: ThermostatCardOption[] = [
