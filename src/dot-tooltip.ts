@@ -1,5 +1,6 @@
 import { eventTargetsDemoEntity } from "./demo";
 import type { AreaIdentitySummary } from "./frigate-identity";
+import { bindMediaControlClicks } from "./media-control-click";
 import { bermudaPopupCards, pairHalfWidthCards, sectionPopupCards } from "./popup-cards";
 import { visibleDotRollupId, type RollupId } from "./rollups";
 import { popupOuterWidth, readViewportWidth, rowColumns } from "./row-width";
@@ -107,6 +108,9 @@ function ensureTip(): HTMLDivElement {
         row-gap: 8px;
         overflow: auto;
       }
+      #${TIP_ID} hui-media-control-card {
+        cursor: pointer;
+      }
     `;
     document.head.appendChild(style);
   }
@@ -121,6 +125,7 @@ function ensureTip(): HTMLDivElement {
   el.addEventListener("pointerleave", hideAreaDotTooltip);
   // The tooltip lives on document.body, outside <home-assistant>. Row taps
   // fire hass-action here, and Home Assistant only handles that event on itself.
+  bindMediaControlClicks(el);
   el.addEventListener("hass-action", forwardHomeAssistantEvent);
   el.addEventListener("hass-more-info", forwardHomeAssistantEvent);
   document.body.appendChild(el);

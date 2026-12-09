@@ -16,7 +16,7 @@ All three cards ship in one bundle (`area-card.js`), alongside prefixed vendor b
 
 - Reads the area name, icon, and picture from Home Assistant's area registry, and opens a full-bleed `#area-<area_id>` room page filled from entities assigned to that area.
 - The room page uses the selected background (`Area picture`, `Media artwork`, or `Camera` still) when a picture is active, fitted to the page width at the top (no separate hero photo band).
-- By default, the collapsed button and room page use a live light-color averaging background (`Light tint`). When configured to use `Area picture`, `Media artwork`, or a `Camera` background, that background applies to the collapsed button (or to the cluster behind pinned rows when pinned rows are showing, leaving pinned fills clear) as well as the room page.
+- By default, the collapsed button and room page use a live light-color averaging background (`Light tint`). When configured to use `Area picture`, `Media artwork`, or a `Camera` background, that background applies to the collapsed button (or to the cluster behind pinned rows when pinned rows are showing, giving pinned rows a semi-opaque dark surface) as well as the room page.
 
 ### Presence Pill & Bermuda BLE Located Devices
 

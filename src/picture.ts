@@ -132,8 +132,12 @@ export function buttonPictureSuppressStyles(): string {
   ].join("\n");
 }
 
+/** Semi-opaque dark surface (`#1c1c1e` at 72%) for pinned rows over an image background. */
+export const PINNED_PICTURE_BACKGROUND = "rgba(28, 28, 30, 0.72)";
+
 /**
- * Clears pinned card fills so the cluster photo shows through. Names stay white.
+ * Gives pinned cards a semi-opaque dark surface over the cluster photo so controls
+ * stay legible while the photo still reads through. Names stay white.
  * The theme backdrop blur stays off so the photo behind the row stays sharp.
  * No border-radius here: ha-card hides overflow, and a radius on it clips a tall card.
  */
@@ -145,9 +149,9 @@ export function pinnedPictureSurfaceStyles(): string {
     "  --card-secondary-color: #fff;",
     "  --primary-text-color: #fff;",
     "  --secondary-text-color: #fff;",
-    "  --ha-card-background: transparent;",
-    "  --card-background-color: transparent;",
-    "  --ha-card-background-color: transparent;",
+    `  --ha-card-background: ${PINNED_PICTURE_BACKGROUND};`,
+    `  --card-background-color: ${PINNED_PICTURE_BACKGROUND};`,
+    `  --ha-card-background-color: ${PINNED_PICTURE_BACKGROUND};`,
     "  --ha-card-border-width: 0px;",
     "  --ha-card-box-shadow: none;",
     "  --mush-chip-background: transparent;",
@@ -157,14 +161,14 @@ export function pinnedPictureSurfaceStyles(): string {
     ...sharp,
     "}",
     "ha-card {",
-    "  background: transparent !important;",
-    "  background-color: transparent !important;",
+    `  background: ${PINNED_PICTURE_BACKGROUND} !important;`,
+    `  background-color: ${PINNED_PICTURE_BACKGROUND} !important;`,
     "  border: none !important;",
     "  box-shadow: none !important;",
     "  text-shadow: 0 1px 2px rgba(0,0,0,.65);",
-    "  --ha-card-background: transparent;",
-    "  --card-background-color: transparent;",
-    "  --ha-card-background-color: transparent;",
+    `  --ha-card-background: ${PINNED_PICTURE_BACKGROUND};`,
+    `  --card-background-color: ${PINNED_PICTURE_BACKGROUND};`,
+    `  --ha-card-background-color: ${PINNED_PICTURE_BACKGROUND};`,
     ...sharp,
     "}",
     "ha-card::before,",

@@ -8,6 +8,7 @@ import {
 } from "../src/camera-video";
 import { areaMediaPlayers, emptySections } from "../src/sections";
 import {
+  PINNED_PICTURE_BACKGROUND,
   areaMediaArtwork,
   buttonPictureSuppressStyles,
   cameraEntityPicture,
@@ -178,11 +179,14 @@ describe("picture placement", () => {
     assert.equal(css.includes("popup"), false);
   });
 
-  it("clears pinned fills without a second photo or a card radius", () => {
+  it("gives pinned cards a semi-opaque dark surface without a second photo or a card radius", () => {
     const css = pinnedPictureSurfaceStyles();
-    assert.match(css, /background:\s*transparent !important/);
+    assert.equal(PINNED_PICTURE_BACKGROUND, "rgba(28, 28, 30, 0.72)");
+    assert.match(css, /ha-card\s*\{[^}]*background:\s*rgba\(28, 28, 30, 0\.72\) !important/);
+    assert.match(css, /ha-card\s*\{[^}]*background-color:\s*rgba\(28, 28, 30, 0\.72\) !important/);
     assert.match(css, /--card-primary-color:\s*#fff/);
-    assert.match(css, /--ha-card-background:\s*transparent/);
+    assert.match(css, /--ha-card-background:\s*rgba\(28, 28, 30, 0\.72\)/);
+    assert.match(css, /--card-background-color:\s*rgba\(28, 28, 30, 0\.72\)/);
     assert.match(css, /--mush-chip-background:\s*transparent/);
     assert.match(css, /--bubble-main-background-color:\s*transparent/);
     assert.match(css, /text-shadow:\s*0 1px 2px rgba\(0,0,0,\.65\)/);

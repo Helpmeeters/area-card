@@ -50,6 +50,7 @@ import {
 } from "./frigate-identity";
 import { syncCardThemeFallback } from "./theme";
 import { ALARMO_CARD_TAG, alarmoCardType } from "./alarmo-card";
+import { bindMediaControlClicks } from "./media-control-click";
 import "./floor-card";
 import "./floors-card";
 import "./adaptive-lighting";
@@ -458,6 +459,7 @@ class AreaCard extends HTMLElement {
   private resizeTimer = 0;
   private lastViewport = 0;
   private unsubscribeUserData?: () => void;
+  private unbindMediaControlClicks?: () => void;
   private pendingPins = new Map<string, { pins: AreaPins; seq: number }>();
   private pendingPinSeq = 0;
   private pendingEntityOrder = new Map<string, { order: AreaEntityOrder; seq: number }>();
@@ -612,6 +614,8 @@ class AreaCard extends HTMLElement {
     syncCardThemeFallback(this, this._rawHass, this.needsThemeFallback());
     this.addEventListener("hass-more-info", this.stopDemoBackend);
     this.addEventListener("hass-action", this.stopDemoBackend);
+    this.unbindMediaControlClicks?.();
+    this.unbindMediaControlClicks = bindMediaControlClicks(this);
     window.addEventListener("resize", this.onResize);
     this.syncInstanceRegistration();
     this.unsubscribeUserData?.();
@@ -658,6 +662,8 @@ class AreaCard extends HTMLElement {
   disconnectedCallback(): void {
     this.removeEventListener("hass-more-info", this.stopDemoBackend);
     this.removeEventListener("hass-action", this.stopDemoBackend);
+    this.unbindMediaControlClicks?.();
+    this.unbindMediaControlClicks = undefined;
     unregisterCardInstance(this);
     this.stopCameraVideo();
     this.unsubscribeUserData?.();
@@ -1705,6 +1711,9 @@ class AreaCard extends HTMLElement {
     if (!card) {
       card = document.createElement("hui-card") as PinnedCardElement;
       card.dataset.pinEntity = entityId;
+      if (config.type === "media-control" || (config.card as { type?: unknown } | undefined)?.type === "media-control") {
+        card.style.cursor = "pointer";
+      }
       card.hass = hass;
       card.config = config;
       const load = card.load?.();
@@ -1756,7 +1765,9 @@ class AreaCard extends HTMLElement {
 
   private clearPinnedCardChrome(card: HTMLElement): void {
     card.style.setProperty("margin", "0", "important");
-    const clusterPicture = picturePlacement(this.areaPicture, this.pinnedRowsVisible) === "cluster";
+    const clusterPicture =
+      picturePlacement(this.areaPicture, this.pinnedRowsVisible) === "cluster" ||
+      (this.pinnedRowsVisible && this.cameraVideoCovers());
     const clusterTint = this.clusterLightTint();
     if (clusterPicture || clusterTint) {
       card.style.setProperty("background", "transparent", "important");

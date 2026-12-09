@@ -412,9 +412,10 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
       const pills = adaptiveLightingPills(group);
 
       if (!this.root) {
+        const shadow = this.shadowRoot ?? this.attachShadow({ mode: "open" });
         this.root = document.createElement("ha-card");
         this.root.className = "area-card-adaptive-lighting";
-        this.append(this.root);
+        shadow.append(this.root);
       }
       const card = this.root;
       card.style.cssText = [
@@ -724,7 +725,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
           }
           this.inputs.set(spec.key, input);
         }
-        if (!this.dirty && document.activeElement !== input) {
+        if (!this.dirty && this.shadowRoot?.activeElement !== input && document.activeElement !== input) {
           input.value = String(Math.round(settings[spec.key]));
         }
       }
