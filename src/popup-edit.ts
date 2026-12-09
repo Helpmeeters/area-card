@@ -1338,7 +1338,11 @@ export function syncPinOrderSection(
   }
   const existing = grid.querySelector(`:scope > .${PIN_ORDER_CLASS}`);
   const orderedIds = pinnedOrder(options.pins);
-  if (!options.editing || orderedIds.length < 2) {
+  const selected = selectPinnedCards(options.popupCards, orderedIds);
+  const visibleOrder = selected
+    .map((config) => pinEntityId(config))
+    .filter((id): id is string => Boolean(id));
+  if (!options.editing || visibleOrder.length < 2) {
     const oldList = existing?.querySelector(".area-card-pin-order-list");
     if (oldList instanceof HTMLElement) {
       pinOrderSortables.get(oldList)?.destroy();
@@ -1400,7 +1404,6 @@ export function syncPinOrderSection(
   if (!(list instanceof HTMLElement) || !(preview instanceof HTMLElement)) return;
   const sectionEl = section;
 
-  const selected = selectPinnedCards(options.popupCards, orderedIds);
   const metaById = new Map<string, PinDisplayMeta>();
   let halfWidthCount = 0;
   for (const config of selected) {
@@ -1523,10 +1526,10 @@ export function syncPinOrderSection(
     list.children[list.children.length - 1]?.remove();
   }
 
-  renderMiniPinPreview(preview, orderedIds, initialSoloList, options.popupCards, metaById, options.roomName);
+  renderMiniPinPreview(preview, visibleOrder, initialSoloList, options.popupCards, metaById, options.roomName);
 
   pinOrderStates.set(list, {
-    orderedIds: [...orderedIds],
+    orderedIds: [...visibleOrder],
     solo: initialSoloList,
     popupCards: options.popupCards,
     metaById,
@@ -1550,7 +1553,7 @@ export function syncPinOrderSection(
         activeDragGrids.add(grid);
         sectionEl.classList.add("is-dragging");
         const state = pinOrderStates.get(list);
-        initialOrder = state ? [...state.orderedIds] : containerOrderIds(list);
+        initialOrder = containerOrderIds(list);
         draggedId = evt.item instanceof HTMLElement ? (evt.item.dataset.pinOrderEntity ?? "") : "";
         if (state && draggedId) {
           renderMiniPinPreview(

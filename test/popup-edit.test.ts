@@ -859,6 +859,42 @@ describe("popup-edit DOM behavior", () => {
     assert.equal(previewRows.length, 2);
   });
 
+  it("still commits Pin Order drag changes when stored pins include stale entities absent from popupCards", () => {
+    const { root, grid } = makePopupRoot();
+    const popupCards = [
+      { type: "custom:area-card-mushroom-entity-card", entity: "light.a", grid_options: { columns: 6 } },
+      { type: "custom:area-card-mushroom-entity-card", entity: "light.b", grid_options: { columns: 6 } },
+    ];
+    const hass: ClassifierHass = {
+      states: {
+        "light.a": { state: "on", attributes: { friendly_name: "Lamp A" } },
+        "light.b": { state: "on", attributes: { friendly_name: "Lamp B" } },
+      },
+    };
+    const pins: AreaPins = {
+      always: ["light.a", "light.b", "assist_satellite.removed"],
+      whenOn: ["media_player.removed"],
+      background: [],
+    };
+    const commits: Array<{ order: string[]; solo: string[] }> = [];
+    syncPinOrderSection(root, {
+      editing: true,
+      pins,
+      popupCards,
+      hass,
+      onReorderPins: (order, solo) => commits.push({ order, solo }),
+    });
+
+    const list = grid.querySelector(".area-card-pin-order-list")!;
+    const listSortable = sortables.find((s) => s.el === list && !s.destroyed)!;
+    const [chipA, chipB] = list.children;
+    listSortable.options.onStart?.({ item: chipB as unknown as HTMLElement } as SortableEvent);
+    list.insertBefore(chipB, chipA);
+    listSortable.options.onEnd?.({ item: chipB as unknown as HTMLElement, to: list as unknown as HTMLElement } as SortableEvent);
+
+    assert.deepEqual(commits, [{ order: ["light.b", "light.a"], solo: [] }]);
+  });
+
   const sampleThermostatCards: ThermostatCardOption[] = [
     {
       label: "Mushroom Climate (default)",
