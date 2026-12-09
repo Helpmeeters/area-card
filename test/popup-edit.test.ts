@@ -1069,4 +1069,104 @@ describe("popup-edit DOM behavior", () => {
     assert.ok(fallback);
     assert.equal(fallback.dataset.active, "1");
   });
+
+  it("shows a disabled While on badge on Always-pinned chips, an active badge on While-on chips, and toggles between them on click", () => {
+    const { root, popup, grid } = makePopupRoot();
+    const popupCards = [
+      { type: "custom:area-card-mushroom-entity-card", entity: "light.a", grid_options: { columns: 6 } },
+      { type: "custom:area-card-mushroom-entity-card", entity: "media_player.tv", grid_options: { columns: 6 } },
+      { type: "custom:area-card-mushroom-entity-card", entity: "switch.fan", grid_options: { columns: 6 } },
+    ];
+    const hass: ClassifierHass = {
+      states: {
+        "light.a": { state: "off", attributes: { friendly_name: "Corner Lamp" } },
+        "media_player.tv": { state: "off", attributes: { friendly_name: "TV" } },
+        "switch.fan": { state: "on", attributes: { friendly_name: "Fan" } },
+      },
+    };
+    const pins: AreaPins = {
+      always: ["light.a"],
+      whenOn: ["media_player.tv", "switch.fan"],
+      background: [],
+    };
+    const toggled: Array<{ entityId: string; nextMode: "always" | "when-on" }> = [];
+
+    syncPopupEditGuards(root, true);
+    syncPinOrderSection(root, {
+      editing: true,
+      pins,
+      popupCards,
+      hass,
+      onReorderPins: () => {},
+      onTogglePinMode: (entityId, nextMode) => {
+        toggled.push({ entityId, nextMode });
+      },
+    });
+
+    const section = grid.querySelector(".area-card-pin-order-section")!;
+    const list = section.querySelector(".area-card-pin-order-list")!;
+    const preview = section.querySelector(".area-card-pin-order-preview")!;
+    const listSortable = sortables.find((s) => s.el === list && !s.destroyed)!;
+    assert.ok(String(listSortable.options.filter).includes(".area-card-pin-order-badge"));
+
+    const [chipLight, chipTv, chipFan] = list.querySelectorAll(".area-card-pin-order-chip");
+    const badgeLight = chipLight.querySelector(".area-card-pin-order-badge")!;
+    const badgeTv = chipTv.querySelector(".area-card-pin-order-badge")!;
+    const badgeFan = chipFan.querySelector(".area-card-pin-order-badge")!;
+
+    // Always chip shows disabled badge
+    assert.equal(badgeLight.localName, "button");
+    assert.equal(badgeLight.textContent, "While on");
+    assert.equal(badgeLight.classList.contains("is-disabled"), true);
+    assert.equal(badgeLight.classList.contains("is-active"), false);
+    assert.equal(badgeLight.getAttribute("aria-pressed"), "false");
+    assert.equal(badgeLight.dataset.pinMode, "always");
+    assert.equal(chipLight.dataset.pinWhenOnOff, undefined);
+
+    // While-on chip (currently off) shows active badge + dimmed chip
+    assert.equal(badgeTv.textContent, "While on");
+    assert.equal(badgeTv.classList.contains("is-active"), true);
+    assert.equal(badgeTv.classList.contains("is-disabled"), false);
+    assert.equal(badgeTv.getAttribute("aria-pressed"), "true");
+    assert.equal(badgeTv.dataset.pinMode, "when-on");
+    assert.equal(chipTv.dataset.pinWhenOnOff, "1");
+
+    // While-on chip (currently on) still shows active badge, without dimmed chip
+    assert.equal(badgeFan.textContent, "While on");
+    assert.equal(badgeFan.classList.contains("is-active"), true);
+    assert.equal(badgeFan.classList.contains("is-disabled"), false);
+    assert.equal(badgeFan.getAttribute("aria-pressed"), "true");
+    assert.equal(chipFan.dataset.pinWhenOnOff, undefined);
+
+    // Edit guards allow clicking the badge
+    const lightClick = makeEvent("click", [badgeLight, chipLight, list, section, grid, popup, root]);
+    root.dispatchCapture(lightClick);
+    assert.equal(lightClick.defaultPrevented, false);
+    badgeLight.dispatchEvent(lightClick);
+
+    // Clicking disabled badge toggles Always -> While on
+    assert.deepEqual(toggled.at(-1), { entityId: "light.a", nextMode: "when-on" });
+    assert.equal(badgeLight.classList.contains("is-active"), true);
+    assert.equal(badgeLight.classList.contains("is-disabled"), false);
+    assert.equal(badgeLight.getAttribute("aria-pressed"), "true");
+    assert.equal(chipLight.dataset.pinWhenOnOff, "1");
+    const previewLight = preview.querySelector('[data-preview-entity="light.a"]')!;
+    assert.equal(previewLight.dataset.pinWhenOnOff, "1");
+    assert.equal(previewLight.querySelector(".area-card-pin-order-preview-badge")?.textContent, "While on");
+
+    // Clicking active badge toggles While on -> Always
+    const tvClick = makeEvent("click", [badgeTv, chipTv, list, section, grid, popup, root]);
+    root.dispatchCapture(tvClick);
+    assert.equal(tvClick.defaultPrevented, false);
+    badgeTv.dispatchEvent(tvClick);
+
+    assert.deepEqual(toggled.at(-1), { entityId: "media_player.tv", nextMode: "always" });
+    assert.equal(badgeTv.classList.contains("is-disabled"), true);
+    assert.equal(badgeTv.classList.contains("is-active"), false);
+    assert.equal(badgeTv.getAttribute("aria-pressed"), "false");
+    assert.equal(chipTv.dataset.pinWhenOnOff, undefined);
+    const previewTv = preview.querySelector('[data-preview-entity="media_player.tv"]')!;
+    assert.equal(previewTv.dataset.pinWhenOnOff, undefined);
+    assert.equal(previewTv.querySelector(".area-card-pin-order-preview-badge"), null);
+  });
 });

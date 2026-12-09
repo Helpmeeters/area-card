@@ -211,15 +211,25 @@ export function popupEditStyles(): string {
     "  pointer-events: none;",
     "}",
     ".area-card-pin-order-badge {",
+    "  appearance: none;",
     "  flex-shrink: 0;",
     "  padding: 1px 6px;",
     "  border-radius: 999px;",
+    "  border: 1px solid color-mix(in srgb, var(--primary-text-color, #ffffff) 14%, transparent);",
+    "  font: inherit;",
     "  font-size: 10px;",
     "  font-weight: 600;",
     "  line-height: 15px;",
+    "  background: transparent;",
+    "  color: var(--secondary-text-color);",
+    "  opacity: 0.55;",
+    "  cursor: pointer;",
+    "}",
+    ".area-card-pin-order-badge.is-active {",
+    "  border-color: transparent;",
     "  background: color-mix(in srgb, var(--primary-color) 16%, transparent);",
     "  color: var(--primary-color);",
-    "  pointer-events: none;",
+    "  opacity: 1;",
     "}",
     ".area-card-pin-order-solo {",
     "  appearance: none;",
@@ -480,7 +490,8 @@ function isInteractiveEditTarget(path: readonly EventTarget[]): boolean {
       node.classList.contains("area-card-bg-option") ||
       node.classList.contains("area-card-thermostat-option") ||
       node.classList.contains("area-card-thermostat-more") ||
-      node.classList.contains("area-card-pin-order-solo")
+      node.classList.contains("area-card-pin-order-solo") ||
+      node.classList.contains("area-card-pin-order-badge")
     ) {
       return true;
     }
@@ -1122,6 +1133,7 @@ export function syncThermostatCardSection(
 interface PinDisplayMeta {
   label: string;
   icon: string;
+  isWhenOn: boolean;
   isOffWhenOn: boolean;
   isHalfWidth: boolean;
 }
@@ -1130,16 +1142,22 @@ interface PinOrderState {
   orderedIds: string[];
   solo: string[];
   popupCards: readonly Record<string, unknown>[];
-  metaById: ReadonlyMap<string, PinDisplayMeta>;
+  metaById: Map<string, PinDisplayMeta>;
   hass: ClassifierHass;
   buttonConfig?: Record<string, unknown>;
   preview: HTMLElement;
   onReorderPins: (nextOrder: string[], nextSolo: string[]) => void;
+  onTogglePinMode?: (entityId: string, nextMode: "always" | "when-on") => void;
 }
 
 interface SoloToggleButton extends HTMLButtonElement {
   pinEntityId?: string;
   onToggleSolo?: (entityId: string) => void;
+}
+
+interface PinModeBadgeButton extends HTMLButtonElement {
+  pinEntityId?: string;
+  onTogglePinMode?: (entityId: string) => void;
 }
 
 const pinOrderStates = new WeakMap<HTMLElement, PinOrderState>();
@@ -1201,12 +1219,13 @@ function pinDisplayMeta(
   const domain = entityId.split(".")[0] ?? "";
   const icon = literalText(body.icon) ?? (stateIcon || DOMAIN_FALLBACK_ICONS[domain] || "mdi:bookmark-outline");
 
-  const isOffWhenOn = pinMode(pins, entityId) === "when-on" && !entityPinActive(entityId, stateObj?.state);
+  const isWhenOn = pinMode(pins, entityId) === "when-on";
+  const isOffWhenOn = isWhenOn && !entityPinActive(entityId, stateObj?.state);
   const grid = config.grid_options;
   const isHalfWidth = Boolean(
     grid && typeof grid === "object" && !Array.isArray(grid) && (grid as { columns?: unknown }).columns === 6,
   );
-  return { label, icon, isOffWhenOn, isHalfWidth };
+  return { label, icon, isWhenOn, isOffWhenOn, isHalfWidth };
 }
 
 function containerOrderIds(container: HTMLElement): string[] {
@@ -1515,6 +1534,24 @@ function updateSoloButtonState(btn: SoloToggleButton, isSolo: boolean): void {
   }
 }
 
+function updatePinModeBadgeState(btn: PinModeBadgeButton, isWhenOn: boolean): void {
+  if (btn.textContent !== "While on") btn.textContent = "While on";
+  const nextTitle = isWhenOn ? "Showing while on (click for always)" : "Always shown (click for while on)";
+  if (btn.getAttribute("title") !== nextTitle) btn.setAttribute("title", nextTitle);
+  if (btn.getAttribute("aria-label") !== nextTitle) btn.setAttribute("aria-label", nextTitle);
+  const pressed = isWhenOn ? "true" : "false";
+  if (btn.getAttribute("aria-pressed") !== pressed) btn.setAttribute("aria-pressed", pressed);
+  if (isWhenOn) {
+    btn.classList.add("is-active");
+    btn.classList.remove("is-disabled");
+    if (btn.dataset.pinMode !== "when-on") btn.dataset.pinMode = "when-on";
+  } else {
+    btn.classList.remove("is-active");
+    btn.classList.add("is-disabled");
+    if (btn.dataset.pinMode !== "always") btn.dataset.pinMode = "always";
+  }
+}
+
 export function syncPinOrderSection(
   root: ParentNode,
   options: {
@@ -1525,6 +1562,7 @@ export function syncPinOrderSection(
     roomName?: string;
     buttonConfig?: Record<string, unknown>;
     onReorderPins: (nextOrder: string[], nextSolo: string[]) => void;
+    onTogglePinMode?: (entityId: string, nextMode: "always" | "when-on") => void;
   },
 ): void {
   const grid = root.querySelector(`.${BUBBLE_CARDS_GRID}`);
@@ -1641,6 +1679,42 @@ export function syncPinOrderSection(
     state.onReorderPins(state.orderedIds, nextSolo);
   };
 
+  const togglePinMode = (entityId: string) => {
+    const state = pinOrderStates.get(list);
+    if (!state) return;
+    const meta = state.metaById.get(entityId);
+    if (!meta) return;
+    const nextWhenOn = !meta.isWhenOn;
+    const nextMode: "always" | "when-on" = nextWhenOn ? "when-on" : "always";
+    const stateObj = state.hass.states?.[entityId];
+    meta.isWhenOn = nextWhenOn;
+    meta.isOffWhenOn = nextWhenOn && !entityPinActive(entityId, stateObj?.state);
+    const chip = [...list.children].find(
+      (el): el is HTMLElement => el instanceof HTMLElement && el.dataset.pinOrderEntity === entityId,
+    );
+    if (chip) {
+      if (meta.isOffWhenOn) {
+        if (chip.dataset.pinWhenOnOff !== "1") chip.dataset.pinWhenOnOff = "1";
+      } else if (chip.dataset.pinWhenOnOff !== undefined) {
+        delete chip.dataset.pinWhenOnOff;
+      }
+      const badgeBtn = chip.querySelector(":scope > .area-card-pin-order-badge");
+      if (badgeBtn instanceof HTMLElement) {
+        updatePinModeBadgeState(badgeBtn as PinModeBadgeButton, nextWhenOn);
+      }
+    }
+    renderLivePinPreview(
+      state.preview,
+      state.orderedIds,
+      state.solo,
+      state.popupCards,
+      state.metaById,
+      state.hass,
+      state.buttonConfig,
+    );
+    state.onTogglePinMode?.(entityId, nextMode);
+  };
+
   const orderedChips: HTMLElement[] = [];
   for (const config of selected) {
     const id = pinEntityId(config);
@@ -1674,20 +1748,28 @@ export function syncPinOrderSection(
       if (labelEl && labelEl.textContent !== meta.label) labelEl.textContent = meta.label;
     }
 
-    let badge = chipEl.querySelector(":scope > .area-card-pin-order-badge");
     if (meta.isOffWhenOn) {
       if (chipEl.dataset.pinWhenOnOff !== "1") chipEl.dataset.pinWhenOnOff = "1";
-      if (!badge) {
-        badge = document.createElement("span");
-        badge.className = "area-card-pin-order-badge";
-        badge.textContent = "While on";
-        const soloBtn = chipEl.querySelector(":scope > .area-card-pin-order-solo");
-        chipEl.insertBefore(badge, soloBtn);
-      }
-    } else {
-      if (chipEl.dataset.pinWhenOnOff !== undefined) delete chipEl.dataset.pinWhenOnOff;
-      badge?.remove();
+    } else if (chipEl.dataset.pinWhenOnOff !== undefined) {
+      delete chipEl.dataset.pinWhenOnOff;
     }
+
+    let badge = chipEl.querySelector(":scope > .area-card-pin-order-badge") as PinModeBadgeButton | null;
+    if (!badge || badge.localName !== "button") {
+      badge?.remove();
+      badge = document.createElement("button") as PinModeBadgeButton;
+      badge.type = "button";
+      badge.className = "area-card-pin-order-badge";
+      badge.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (badge?.pinEntityId) badge.onTogglePinMode?.(badge.pinEntityId);
+      });
+      const soloBtn = chipEl.querySelector(":scope > .area-card-pin-order-solo");
+      chipEl.insertBefore(badge, soloBtn);
+    }
+    badge.pinEntityId = id;
+    badge.onTogglePinMode = togglePinMode;
+    updatePinModeBadgeState(badge, meta.isWhenOn);
 
     const showSoloBtn = meta.isHalfWidth && (halfWidthCount >= 2 || soloSet.has(id));
     let soloBtn = chipEl.querySelector(":scope > .area-card-pin-order-solo") as SoloToggleButton | null;
@@ -1743,6 +1825,7 @@ export function syncPinOrderSection(
     buttonConfig: options.buttonConfig,
     preview,
     onReorderPins: options.onReorderPins,
+    onTogglePinMode: options.onTogglePinMode,
   });
 
   if (!pinOrderSortables.has(list)) {
@@ -1753,7 +1836,7 @@ export function syncPinOrderSection(
       ...baseSortableOptions(),
       direction: "vertical",
       draggable: ".area-card-pin-order-chip",
-      filter: ".area-card-pin-order-solo",
+      filter: ".area-card-pin-order-solo, .area-card-pin-order-badge",
       preventOnFilter: false,
       onStart: (evt) => {
         hydrateSortableGhost(evt.item);

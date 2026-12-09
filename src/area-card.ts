@@ -1258,6 +1258,7 @@ class AreaCard extends HTMLElement {
           roomName: this.roomName,
           buttonConfig: this.lastButtonConfig,
           onReorderPins: (nextOrder, nextSolo) => this.pinsReordered(areaId, nextOrder, nextSolo),
+          onTogglePinMode: (entityId, mode) => this.pinSelected(areaId, entityId, mode),
         });
       }
       syncSectionDragOrder(root, {
