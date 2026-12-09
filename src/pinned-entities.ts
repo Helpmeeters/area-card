@@ -523,11 +523,11 @@ function isHalfWidthPinnedCard(config: Record<string, unknown>): boolean {
 }
 
 /**
- * Pack pinned cards for the collapsed stack, in popup order.
- * Each half-width card pairs with the next unpaired half-width card on one row,
- * even across full-width cards, so two half-width cards do not flank a full-width
- * card alone. A full-width card takes its own row. A half left without a partner
- * expands. Card objects are returned as-is so the popup keeps `grid_options.columns === 6`.
+ * Pack pinned cards for the collapsed stack, strictly preserving pin order.
+ * Two adjacent half-width cards (neither marked solo) share one row.
+ * A full-width card, a solo card, or a half-width card whose next neighbor is
+ * not pairable takes its own row (expanding half-width cards to full width).
+ * Card objects are returned as-is so the popup keeps `grid_options.columns === 6`.
  */
 export function layoutPinnedCards(
   cards: readonly Record<string, unknown>[],
@@ -540,9 +540,7 @@ export function layoutPinnedCards(
     return !id || !soloSet.has(id);
   };
   const rows: PinnedLayoutRow[] = [];
-  const consumed = new Array<boolean>(cards.length).fill(false);
   for (let index = 0; index < cards.length; index += 1) {
-    if (consumed[index]) continue;
     const config = cards[index];
     if (!isHalfWidthPinnedCard(config)) {
       rows.push({ cards: [{ config, width: "full" }] });
@@ -552,21 +550,15 @@ export function layoutPinnedCards(
       rows.push({ cards: [{ config, width: "expanded-full" }] });
       continue;
     }
-    let partnerIndex = -1;
-    for (let lookahead = index + 1; lookahead < cards.length; lookahead += 1) {
-      if (!consumed[lookahead] && isAutoPairable(cards[lookahead])) {
-        partnerIndex = lookahead;
-        break;
-      }
-    }
-    if (partnerIndex !== -1) {
-      consumed[partnerIndex] = true;
+    const next = cards[index + 1];
+    if (next && isAutoPairable(next)) {
       rows.push({
         cards: [
           { config, width: "half" },
-          { config: cards[partnerIndex], width: "half" },
+          { config: next, width: "half" },
         ],
       });
+      index += 1;
     } else {
       rows.push({ cards: [{ config, width: "expanded-full" }] });
     }

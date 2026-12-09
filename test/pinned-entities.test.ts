@@ -438,22 +438,23 @@ describe("layoutPinnedCards", () => {
     assert.equal(climate.grid_options, undefined);
   });
 
-  it("pairs two half-width cards across a full-width card", () => {
+  it("does not pair half-width cards across a full-width card (preserves explicit order)", () => {
     const first = pinnedCard("light.reading_lamp", 6);
     const middle = pinnedCard("assist_satellite.updoot2", 12);
     const second = pinnedCard("input_boolean.sleep_mode", 6);
     const rows = layoutPinnedCards([first, middle, second]);
-    assert.deepEqual(layoutWidths(rows), [["half", "half"], ["full"]]);
+    assert.deepEqual(layoutWidths(rows), [["expanded-full"], ["full"], ["expanded-full"]]);
     assert.deepEqual(layoutEntities(rows), [
-      ["light.reading_lamp", "input_boolean.sleep_mode"],
+      ["light.reading_lamp"],
       ["assist_satellite.updoot2"],
+      ["input_boolean.sleep_mode"],
     ]);
     assert.equal(rows[0].cards[0].config, first);
-    assert.equal(rows[0].cards[1].config, second);
     assert.equal(rows[1].cards[0].config, middle);
+    assert.equal(rows[2].cards[0].config, second);
   });
 
-  it("pairs halves in popup order when halves and full rows mix", () => {
+  it("pairs only adjacent halves in order when halves and full rows mix", () => {
     const cards = [
       pinnedCard("light.a", 6),
       pinnedCard("media_player.tv", 12),
@@ -462,16 +463,16 @@ describe("layoutPinnedCards", () => {
       pinnedCard("cover.shade", 12),
     ];
     const rows = layoutPinnedCards(cards);
-    assert.deepEqual(layoutWidths(rows), [["half", "half"], ["full"], ["expanded-full"], ["full"]]);
+    assert.deepEqual(layoutWidths(rows), [["expanded-full"], ["full"], ["half", "half"], ["full"]]);
     assert.deepEqual(layoutEntities(rows), [
-      ["light.a", "light.b"],
+      ["light.a"],
       ["media_player.tv"],
-      ["switch.lamp"],
+      ["light.b", "switch.lamp"],
       ["cover.shade"],
     ]);
     assert.deepEqual(
       rows.flatMap((row) => row.cards.map((card) => card.config)),
-      [cards[0], cards[2], cards[1], cards[3], cards[4]],
+      cards,
     );
   });
 
@@ -713,7 +714,7 @@ describe("reorderPins and unified order", () => {
     assert.deepEqual(pinnedOrder(toggled), ["light.a", "media_player.tv", "switch.b"]);
   });
 
-  it("persists solo flags on pins and excludes solo cards from auto-pairing while letting new half-width pins fill blanks", () => {
+  it("persists solo flags on pins and excludes solo cards from auto-pairing without jumping order", () => {
     const initial: AreaPins = {
       always: ["light.a", "light.b"],
       whenOn: [],
@@ -726,13 +727,21 @@ describe("reorderPins and unified order", () => {
     assert.deepEqual(serialized, ["light.b", { id: "light.a", mode: "always", solo: true }]);
     assert.deepEqual(parseAreaPins(serialized), withSolo);
 
-    // A newly pinned half-width card (light.c) fills the blank next to light.b,
-    // while light.a stays on its own solo row.
+    // A newly pinned half-width card (light.c) after solo light.a stays in order
+    // instead of jumping over light.a to pair with light.b.
     const withNew = setPinMode(withSolo, "light.c", "always");
     const cards = [pinnedCard("light.b", 6), pinnedCard("light.a", 6), pinnedCard("light.c", 6)];
     const rows = layoutPinnedCards(cards, withNew.solo);
-    assert.deepEqual(layoutEntities(rows), [["light.b", "light.c"], ["light.a"]]);
-    assert.deepEqual(layoutWidths(rows), [["half", "half"], ["expanded-full"]]);
+    assert.deepEqual(layoutEntities(rows), [["light.b"], ["light.a"], ["light.c"]]);
+    assert.deepEqual(layoutWidths(rows), [["expanded-full"], ["expanded-full"], ["expanded-full"]]);
+
+    // Adjacent non-solo cards (light.b, light.c) still pair when placed together
+    const adjacentRows = layoutPinnedCards(
+      [pinnedCard("light.b", 6), pinnedCard("light.c", 6), pinnedCard("light.a", 6)],
+      withNew.solo,
+    );
+    assert.deepEqual(layoutEntities(adjacentRows), [["light.b", "light.c"], ["light.a"]]);
+    assert.deepEqual(layoutWidths(adjacentRows), [["half", "half"], ["expanded-full"]]);
 
     // Unpinning light.a clears its solo flag
     const unpinned = setPinMode(withNew, "light.a", "hidden");
