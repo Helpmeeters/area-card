@@ -4205,3 +4205,39 @@ describe("Frigate camera detections", () => {
     });
   });
 });
+
+describe("classifyArea memoization", () => {
+  it("reuses the result for the same hass reference and invalidates when states or entities change", () => {
+    const entities = {
+      "light.desk": { entity_id: "light.desk", area_id: "office" },
+    };
+    const states = {
+      "light.desk": state("light.desk", "on", { friendly_name: "Desk" }),
+    };
+    const hass = {
+      areas: { office: { area_id: "office", name: "Office" } },
+      entities,
+      devices: {},
+      states,
+    };
+
+    const first = classifyArea(hass, "office");
+    const second = classifyArea(hass, "office");
+    assert.equal(first, second);
+    assert.deepEqual(first.lights, ["light.desk"]);
+
+    // New hass object with new states reference invalidates the cache.
+    const nextStates = {
+      ...states,
+      "light.lamp": state("light.lamp", "off", { friendly_name: "Lamp" }),
+    };
+    const nextEntities = {
+      ...entities,
+      "light.lamp": { entity_id: "light.lamp", area_id: "office" },
+    };
+    const updatedHass = { ...hass, entities: nextEntities, states: nextStates };
+    const third = classifyArea(updatedHass, "office");
+    assert.notEqual(third, first);
+    assert.deepEqual(third.lights, ["light.desk", "light.lamp"]);
+  });
+});

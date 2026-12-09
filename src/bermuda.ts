@@ -56,24 +56,32 @@ const DEVICE_ICON_RULES: readonly [RegExp, string][] = [
   [/\b(?:remote)\b/i, "mdi:remote"],
 ];
 
+const normalizedEntriesCache = new WeakMap<object, RegistryEntry[]>();
+const normalizedDevicesCache = new WeakMap<object, Record<string, DeviceEntry>>();
+
 function normalizedEntries(hass: ClassifierHass): RegistryEntry[] {
   const entities = hass.entities;
   if (!entities) return [];
-  if (Array.isArray(entities)) {
-    return entities.map((entry) => ({ ...entry, entity_id: entry.entity_id || "" }));
-  }
-  return Object.entries(entities).map(([key, entry]) => ({
-    ...entry,
-    entity_id: entry.entity_id || key,
-  }));
+  const cached = normalizedEntriesCache.get(entities);
+  if (cached) return cached;
+  const result = Array.isArray(entities)
+    ? entities.map((entry) => ({ ...entry, entity_id: entry.entity_id || "" }))
+    : Object.entries(entities).map(([key, entry]) => ({
+        ...entry,
+        entity_id: entry.entity_id || key,
+      }));
+  normalizedEntriesCache.set(entities, result);
+  return result;
 }
 
 function normalizedDevices(devices: ClassifierHass["devices"]): Record<string, DeviceEntry> {
   if (!devices) return {};
-  if (Array.isArray(devices)) {
-    return Object.fromEntries(devices.map((device) => [device.id, device]));
-  }
-  return devices;
+  if (!Array.isArray(devices)) return devices;
+  const cached = normalizedDevicesCache.get(devices);
+  if (cached) return cached;
+  const result = Object.fromEntries(devices.map((device) => [device.id, device]));
+  normalizedDevicesCache.set(devices, result);
+  return result;
 }
 
 function isHiddenEntry(entry: RegistryEntry): boolean {
@@ -116,17 +124,113 @@ export function isBermudaEntity(entry: RegistryEntry | undefined, state?: Entity
   return false;
 }
 
-/** True when Home Assistant appears to have Bermuda BLE Trilateration installed/present. */
-export function hasBermudaIntegration(hass: ClassifierHass): boolean {
+interface BermudaGroupBucket {
+  deviceId?: string;
+  areaSensor?: RegistryEntry;
+  tracker?: RegistryEntry;
+  distance?: RegistryEntry;
+}
+
+interface BermudaSnapshot {
+  statesRef: ClassifierHass["states"];
+  entitiesRef: ClassifierHass["entities"];
+  devicesRef: ClassifierHass["devices"];
+  hasBermuda: boolean;
+  buckets: BermudaGroupBucket[];
+}
+
+const bermudaSnapshotCache = new WeakMap<ClassifierHass, BermudaSnapshot>();
+
+function getBermudaSnapshot(hass: ClassifierHass): BermudaSnapshot {
+  const cached = bermudaSnapshotCache.get(hass);
+  if (
+    cached &&
+    cached.statesRef === hass.states &&
+    cached.entitiesRef === hass.entities &&
+    cached.devicesRef === hass.devices
+  ) {
+    return cached;
+  }
+
   const states = hass.states ?? {};
   const entries = normalizedEntries(hass);
+  let hasBermuda = false;
+  const bermudaEntries = new Map<string, RegistryEntry>();
+
   for (const entry of entries) {
-    if (isBermudaEntity(entry, states[entry.entity_id])) return true;
+    if (!entry.entity_id) continue;
+    const state = states[entry.entity_id];
+    if (isBermudaEntity(entry, state)) {
+      hasBermuda = true;
+      bermudaEntries.set(entry.entity_id, entry);
+    }
   }
+
   for (const [entityId, state] of Object.entries(states)) {
-    if (isBermudaEntity({ entity_id: entityId }, state)) return true;
+    if (bermudaEntries.has(entityId)) continue;
+    const synthetic: RegistryEntry = { entity_id: entityId };
+    if (isBermudaEntity(synthetic, state)) {
+      hasBermuda = true;
+      bermudaEntries.set(entityId, synthetic);
+    }
   }
-  return false;
+
+  const groups = new Map<string, BermudaGroupBucket>();
+  if (hasBermuda) {
+    const bucketFor = (entry: RegistryEntry): BermudaGroupBucket => {
+      const key = deviceGroupKey(entry);
+      let bucket = groups.get(key);
+      if (!bucket) {
+        bucket = { deviceId: entry.device_id ?? undefined };
+        groups.set(key, bucket);
+      }
+      if (!bucket.deviceId && entry.device_id) bucket.deviceId = entry.device_id;
+      return bucket;
+    };
+
+    for (const entry of bermudaEntries.values()) {
+      const state = states[entry.entity_id];
+      if (!state) continue;
+
+      if (isBermudaAreaSensor(entry, state)) {
+        const bucket = bucketFor(entry);
+        if (!bucket.areaSensor || entry.entity_id < bucket.areaSensor.entity_id) {
+          bucket.areaSensor = entry;
+        }
+        continue;
+      }
+
+      if (isBermudaTracker(entry, state)) {
+        const bucket = bucketFor(entry);
+        if (!bucket.tracker || entry.entity_id < bucket.tracker.entity_id) {
+          bucket.tracker = entry;
+        }
+        continue;
+      }
+
+      if (isBermudaDistanceSensor(entry, state)) {
+        const bucket = bucketFor(entry);
+        if (!bucket.distance || entry.entity_id < bucket.distance.entity_id) {
+          bucket.distance = entry;
+        }
+      }
+    }
+  }
+
+  const snapshot: BermudaSnapshot = {
+    statesRef: hass.states,
+    entitiesRef: hass.entities,
+    devicesRef: hass.devices,
+    hasBermuda,
+    buckets: [...groups.values()],
+  };
+  bermudaSnapshotCache.set(hass, snapshot);
+  return snapshot;
+}
+
+/** True when Home Assistant appears to have Bermuda BLE Trilateration installed/present. */
+export function hasBermudaIntegration(hass: ClassifierHass): boolean {
+  return getBermudaSnapshot(hass).hasBermuda;
 }
 
 function isBermudaGlobalEntity(entityId: string, uniqueId?: string | null): boolean {
@@ -337,7 +441,8 @@ export function collectBermudaForArea(
   hass: ClassifierHass,
   areaId: string,
 ): BermudaLocatedEntity[] {
-  if (!hasBermudaIntegration(hass)) return [];
+  const snapshot = getBermudaSnapshot(hass);
+  if (!snapshot.hasBermuda || snapshot.buckets.length === 0) return [];
 
   const states = hass.states ?? {};
   const devices = normalizedDevices(hass.devices);
@@ -345,68 +450,8 @@ export function collectBermudaForArea(
   const areaName = nonEmptyString(area?.name);
   const areaIcon = nonEmptyString(area?.icon);
 
-  const entriesById = new Map<string, RegistryEntry>();
-  for (const entry of normalizedEntries(hass)) {
-    if (entry.entity_id) entriesById.set(entry.entity_id, entry);
-  }
-  // Include state-only Bermuda entities when not present in hass.entities.
-  for (const [entityId, state] of Object.entries(states)) {
-    if (entriesById.has(entityId)) continue;
-    const synthetic: RegistryEntry = { entity_id: entityId };
-    if (isBermudaEntity(synthetic, state)) {
-      entriesById.set(entityId, synthetic);
-    }
-  }
-
-  interface GroupBucket {
-    deviceId?: string;
-    areaSensor?: RegistryEntry;
-    tracker?: RegistryEntry;
-    distance?: RegistryEntry;
-  }
-
-  const groups = new Map<string, GroupBucket>();
-  const bucketFor = (entry: RegistryEntry): GroupBucket => {
-    const key = deviceGroupKey(entry);
-    let bucket = groups.get(key);
-    if (!bucket) {
-      bucket = { deviceId: entry.device_id ?? undefined };
-      groups.set(key, bucket);
-    }
-    if (!bucket.deviceId && entry.device_id) bucket.deviceId = entry.device_id;
-    return bucket;
-  };
-
-  for (const entry of entriesById.values()) {
-    const state = states[entry.entity_id];
-    if (!state) continue;
-
-    if (isBermudaAreaSensor(entry, state)) {
-      const bucket = bucketFor(entry);
-      if (!bucket.areaSensor || entry.entity_id < bucket.areaSensor.entity_id) {
-        bucket.areaSensor = entry;
-      }
-      continue;
-    }
-
-    if (isBermudaTracker(entry, state)) {
-      const bucket = bucketFor(entry);
-      if (!bucket.tracker || entry.entity_id < bucket.tracker.entity_id) {
-        bucket.tracker = entry;
-      }
-      continue;
-    }
-
-    if (isBermudaDistanceSensor(entry, state)) {
-      const bucket = bucketFor(entry);
-      if (!bucket.distance || entry.entity_id < bucket.distance.entity_id) {
-        bucket.distance = entry;
-      }
-    }
-  }
-
   const located: BermudaLocatedEntity[] = [];
-  for (const bucket of groups.values()) {
+  for (const bucket of snapshot.buckets) {
     // Prefer the Area sensor; fall back to device_tracker only when no Area sensor exists.
     const primary = bucket.areaSensor ?? bucket.tracker;
     if (!primary) continue;

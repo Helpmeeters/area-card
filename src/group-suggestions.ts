@@ -97,20 +97,45 @@ export function clearGroupMembershipCache(): void {
   RELATED_INFLIGHT.clear();
 }
 
+const registryListCache = new WeakMap<object, RegistryEntry[]>();
+const groupEntriesCache = new WeakMap<object, RegistryEntry[]>();
+const deviceMapCache = new WeakMap<object, Record<string, DeviceEntry>>();
+
 function registryList(hass: ClassifierHass): RegistryEntry[] {
   const entities = hass.entities;
   if (!entities) return [];
-  if (Array.isArray(entities)) return entities.filter((e) => Boolean(e.entity_id));
-  return Object.entries(entities).map(([key, entry]) => ({
-    ...entry,
-    entity_id: entry.entity_id || key,
-  }));
+  const cached = registryListCache.get(entities);
+  if (cached) return cached;
+  const result = Array.isArray(entities)
+    ? entities.filter((e) => Boolean(e.entity_id))
+    : Object.entries(entities).map(([key, entry]) => ({
+        ...entry,
+        entity_id: entry.entity_id || key,
+      }));
+  registryListCache.set(entities, result);
+  return result;
+}
+
+function groupRegistryEntries(hass: ClassifierHass): RegistryEntry[] {
+  const entities = hass.entities;
+  if (!entities) return [];
+  const cached = groupEntriesCache.get(entities);
+  if (cached) return cached;
+  const result = registryList(hass).filter(
+    (entry) => entry.platform === "group" && !entry.disabled_by && TARGET_DOMAINS.has(domainOf(entry.entity_id)),
+  );
+  groupEntriesCache.set(entities, result);
+  return result;
 }
 
 function deviceMap(devices: ClassifierHass["devices"]): Record<string, DeviceEntry> {
   if (!devices) return {};
-  if (Array.isArray(devices)) return Object.fromEntries(devices.map((d) => [d.id, d]));
-  return devices;
+  if (!Array.isArray(devices)) return devices;
+  const cached = deviceMapCache.get(devices);
+  if (cached) return cached;
+  const result = Object.fromEntries(devices.map((d) => [d.id, d]));
+  deviceMapCache.set(devices, result);
+  return result;
 }
 
 function areaOf(entry: RegistryEntry | undefined, devices: Record<string, DeviceEntry>): string | null {
@@ -270,17 +295,15 @@ export async function loadRelatedGroupMemberships(
   const result = new Map<string, readonly string[]>();
   if (typeof hass.callWS !== "function") return result;
 
-  const entries = registryList(hass);
+  const groupEntries = groupRegistryEntries(hass);
+  if (groupEntries.length === 0) return result;
   const devices = deviceMap(hass.devices);
   const states = hass.states ?? {};
 
   const groupsByDomain = new Map<string, string[]>();
   const memberlessDomains = new Set<string>();
-  for (const entry of entries) {
-    if (entry.platform !== "group") continue;
-    if (entry.disabled_by) continue;
+  for (const entry of groupEntries) {
     const domain = domainOf(entry.entity_id);
-    if (!TARGET_DOMAINS.has(domain)) continue;
     const list = groupsByDomain.get(domain);
     if (list) list.push(entry.entity_id);
     else groupsByDomain.set(domain, [entry.entity_id]);
@@ -295,7 +318,7 @@ export async function loadRelatedGroupMemberships(
 
   if (memberlessDomains.size === 0) return result;
 
-  const entryById = new Map(entries.map((e) => [e.entity_id, e]));
+  const entryById = new Map(registryList(hass).map((e) => [e.entity_id, e]));
   const specs = sectionSpecs(sections, entryById, states);
   const toQuery: Array<{ entityId: string; stamp: string }> = [];
   const seen = new Set<string>();

@@ -113,7 +113,11 @@ function countsTowardDevice(entry: RegistryEntry): boolean {
   return !entry.hidden && !entry.hidden_by && !entry.disabled_by;
 }
 
+const entityIndexCache = new WeakMap<readonly RegistryEntry[], EntityIndex>();
+
 function entityIndex(entries: readonly RegistryEntry[]): EntityIndex {
+  const cached = entityIndexCache.get(entries);
+  if (cached) return cached;
   const byRef = new Map<string, RegistryEntry>();
   const byDevice = new Map<string, RegistryEntry[]>();
   for (const entry of entries) {
@@ -125,7 +129,9 @@ function entityIndex(entries: readonly RegistryEntry[]): EntityIndex {
     if (list) list.push(entry);
     else byDevice.set(entry.device_id, [entry]);
   }
-  return { byRef, byDevice };
+  const index = { byRef, byDevice };
+  entityIndexCache.set(entries, index);
+  return index;
 }
 
 function triggerList(config: AutomationConfig): AutomationTrigger[] {
@@ -147,11 +153,18 @@ function entityRefs(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string" && item !== "");
 }
 
+function entityCountKey(hass: ClassifierHass): string {
+  const entities = hass.entities;
+  if (!entities) return "0";
+  if (Array.isArray(entities)) return String(entities.length);
+  return String(Object.keys(entities).length);
+}
+
 async function loadRegistry(hass: ClassifierHass): Promise<RegistryEntry[]> {
-  const fallback = entriesFromHass(hass);
-  const key = String(fallback.length);
+  const key = entityCountKey(hass);
   if (registryCache?.key === key) return registryCache.entries;
   if (registryInflight?.key === key) return registryInflight.promise;
+  const fallback = entriesFromHass(hass);
   const promise = fetchRegistry(hass, fallback, key);
   registryInflight = { key, promise };
   try {

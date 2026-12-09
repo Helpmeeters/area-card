@@ -387,6 +387,7 @@ class AreaCard extends HTMLElement {
   private popupEl?: BubbleElement;
   private signature?: string;
   private buttonKey?: string;
+  private lastButtonConfig?: Record<string, unknown>;
   private popupKey?: string;
   private running = false;
   private queued = false;
@@ -869,18 +870,27 @@ class AreaCard extends HTMLElement {
       this.popupKey = undefined;
     }
 
+    let buttonUpdated = false;
     if (this.buttonKey !== buttonKey) {
       this.buttonEl.setConfig?.(buttonConfig);
       this.buttonKey = buttonKey;
+      this.lastButtonConfig = buttonConfig;
+      buttonUpdated = true;
     }
+    let popupUpdated = false;
     const popupDragging = Boolean(this.popupEl?.shadowRoot && isPopupDragActive(this.popupEl.shadowRoot));
     if (this.popupKey !== popupKey && !popupDragging) {
       this.popupEl.setConfig?.(popupConfig);
       this.popupKey = popupKey;
+      popupUpdated = true;
     }
 
-    this.buttonEl.hass = hass;
-    this.popupEl.hass = hass;
+    if (buttonUpdated || this.buttonEl.hass !== hass) {
+      this.buttonEl.hass = hass;
+    }
+    if (popupUpdated || this.popupEl.hass !== hass) {
+      this.popupEl.hass = hass;
+    }
     this.syncPinnedRow(hass, areaId, instanceId);
     this.watchDotTooltips();
     this.watchAreaEdit(areaId);
@@ -1246,6 +1256,7 @@ class AreaCard extends HTMLElement {
           popupCards: this.popupCards,
           hass: this._hass,
           roomName: this.roomName,
+          buttonConfig: this.lastButtonConfig,
           onReorderPins: (nextOrder, nextSolo) => this.pinsReordered(areaId, nextOrder, nextSolo),
         });
       }
@@ -1917,6 +1928,7 @@ class AreaCard extends HTMLElement {
     if (this.buttonKey === buttonKey) return;
     this.buttonEl.setConfig?.(buttonConfig);
     this.buttonKey = buttonKey;
+    this.lastButtonConfig = buttonConfig;
     this.buttonEl.hass = hass;
   }
 

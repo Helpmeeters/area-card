@@ -732,11 +732,6 @@ class FloorCard extends HTMLElement {
     }
 
     this.areaEls = nextEls;
-
-    // Forward hass immediately so newly-created cards render
-    for (const el of nextEls.values()) {
-      el.hass = hass;
-    }
   }
 
   private toggle(): void {

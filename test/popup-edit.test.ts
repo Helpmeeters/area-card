@@ -405,30 +405,43 @@ describe("popup-edit DOM behavior", () => {
     syncPinOrderSection(root, { editing: true, pins: onePinAndBg, popupCards, hass, roomName: "Living Room", onReorderPins: () => {} });
     assert.equal(grid.querySelector(".area-card-pin-order-section"), null);
 
-    syncPinOrderSection(root, { editing: true, pins: twoPins, popupCards, hass, roomName: "Living Room", onReorderPins: () => {} });
+    syncPinOrderSection(root, {
+      editing: true,
+      pins: twoPins,
+      popupCards,
+      hass,
+      roomName: "Living Room",
+      buttonConfig: { type: "custom:area-card-bubble", card_type: "button", name: "Living Room" },
+      onReorderPins: () => {},
+    });
     const section = grid.firstElementChild;
     assert.ok(section?.classList.contains("area-card-pin-order-section"));
-    // No live hui-card widgets inside Pin Order
-    assert.equal(section.querySelector("hui-card"), null);
 
-    const chips = section.querySelectorAll(".area-card-pin-order-chip");
+    // Left drag-list uses simple chips (no hui-card inside the drag-list)
+    const list = section.querySelector(".area-card-pin-order-list")!;
+    assert.equal(list.querySelector("hui-card"), null);
+    const chips = list.querySelectorAll(".area-card-pin-order-chip");
     assert.equal(chips.length, 2);
     assert.equal(chips[0].querySelector(".area-card-pin-order-chip-label")?.textContent, "Corner Lamp");
     assert.equal(chips[1].querySelector(".area-card-pin-order-chip-label")?.textContent, "TV");
     assert.equal(chips[1].dataset.pinWhenOnOff, "1");
     assert.equal(chips[1].querySelector(".area-card-pin-order-badge")?.textContent, "While on");
 
+    // Right preview renders the actual Bubble button + live hui-card pinned rows
     const preview = section.querySelector(".area-card-pin-order-preview")!;
     assert.ok(preview);
-    assert.equal(preview.querySelector(".area-card-pin-order-preview-title")?.textContent, "Living Room");
+    assert.ok(preview.querySelector(".area-card-pin-order-preview-button")?.firstElementChild);
     const rows = preview.querySelectorAll(".area-card-pin-order-preview-row");
     assert.equal(rows.length, 1);
     const previewCards = rows[0].querySelectorAll(".area-card-pin-order-preview-card");
     assert.equal(previewCards.length, 2);
+    assert.ok(previewCards[0].querySelector("hui-card"));
     assert.equal(previewCards[0].dataset.previewWidth, "half");
-    assert.equal(previewCards[0].dataset.previewTall, "1");
+    assert.equal(previewCards[0].style.width, "50%");
+    assert.ok(previewCards[1].querySelector("hui-card"));
     assert.equal(previewCards[1].dataset.previewWidth, "half");
     assert.equal(previewCards[1].dataset.pinWhenOnOff, "1");
+    assert.equal(previewCards[1].querySelector(".area-card-pin-order-preview-badge")?.textContent, "While on");
   });
 
   it("marks draggable entity rows per section/group scope, configures SortableJS without drag handles, and enforces scope onMove", () => {

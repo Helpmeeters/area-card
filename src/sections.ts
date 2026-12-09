@@ -253,20 +253,22 @@ export function areaUnavailable(
   areaId: string,
   disabledAutomations: ReadonlySet<string> = new Set(),
 ): boolean {
-  const devices = deviceMap(hass.devices);
+  const index = getRegistryIndex(hass);
   const states = hass.states ?? {};
-  const deviceEntities = registryEntries(hass).filter((entry) => {
-    if (!entry.entity_id || !states[entry.entity_id]) return false;
-    if (isHidden(entry)) return false;
-    if (isBermudaEntity(entry, states[entry.entity_id])) return false;
-    if (areaOf(entry, devices) !== areaId) return false;
-    return isDeviceEntity(entry);
-  });
-  if (deviceEntities.length === 0) return false;
-  return deviceEntities.every((entry) => {
-    if (disabledAutomations.has(entry.entity_id)) return true;
-    return states[entry.entity_id]?.state === "unavailable";
-  });
+  const areaEntries = index.byArea.get(areaId);
+  if (!areaEntries || areaEntries.length === 0) return false;
+  let count = 0;
+  for (const entry of areaEntries) {
+    const state = states[entry.entity_id];
+    if (!state) continue;
+    if (isBermudaEntity(entry, state)) continue;
+    if (!isDeviceEntity(entry)) continue;
+    count++;
+    if (!disabledAutomations.has(entry.entity_id) && state.state !== "unavailable") {
+      return false;
+    }
+  }
+  return count > 0;
 }
 
 function resolvePicture(hass: ClassifierHass, picture: string | null | undefined): string | null {
@@ -287,20 +289,52 @@ export interface ClassifyAreaOptions {
   includeBermuda?: boolean;
 }
 
+interface ClassifyCache {
+  statesRef: ClassifierHass["states"];
+  entitiesRef: ClassifierHass["entities"];
+  devicesRef: ClassifierHass["devices"];
+  areasRef: ClassifierHass["areas"];
+  results: Map<string, AreaSections>;
+}
+
+const classifyCache = new WeakMap<ClassifierHass, ClassifyCache>();
+
 export function classifyArea(
   hass: ClassifierHass,
   areaId: string,
   options: ClassifyAreaOptions = {},
 ): AreaSections {
-  const devices = deviceMap(hass.devices);
+  const includeBermuda = options.includeBermuda !== false;
+  let cache = classifyCache.get(hass);
+  if (
+    !cache ||
+    cache.statesRef !== hass.states ||
+    cache.entitiesRef !== hass.entities ||
+    cache.devicesRef !== hass.devices ||
+    cache.areasRef !== hass.areas
+  ) {
+    cache = {
+      statesRef: hass.states,
+      entitiesRef: hass.entities,
+      devicesRef: hass.devices,
+      areasRef: hass.areas,
+      results: new Map(),
+    };
+    classifyCache.set(hass, cache);
+  }
+  const cacheKey = `${areaId}|${includeBermuda ? "1" : "0"}`;
+  const hit = cache.results.get(cacheKey);
+  if (hit) return hit;
+
+  const index = getRegistryIndex(hass);
+  const { devices, satelliteDevices } = index;
   const states = hass.states ?? {};
-  const allEntries = registryEntries(hass);
-  const satelliteDevices = satelliteDeviceIds(allEntries, devices);
-  const entries = allEntries.filter((entry) => {
-    if (!entry.entity_id || !states[entry.entity_id]) return false;
-    if (isHidden(entry)) return false;
-    if (isBermudaEntity(entry, states[entry.entity_id])) return false;
-    return areaOf(entry, devices) === areaId;
+  const areaEntries = index.byArea.get(areaId) ?? [];
+  const entries = areaEntries.filter((entry) => {
+    const state = states[entry.entity_id];
+    if (!state) return false;
+    if (isBermudaEntity(entry, state)) return false;
+    return true;
   });
 
   const pressureByDevice = new Map<string, string>();
@@ -502,13 +536,13 @@ export function classifyArea(
     }
   }
 
-  appendNamedAutomations(hass, areaId, allEntries, states, sections);
-  appendSatelliteMediaPlayers(sections, allEntries, devices, states);
-  dropPlayersShownOnKioskCard(sections, allEntries, states);
+  appendNamedAutomations(hass, areaId, index.automationEntries, states, sections);
+  appendSatelliteMediaPlayers(sections, index.byId, devices, states);
+  dropPlayersShownOnKioskCard(sections, index.byId, states);
   dropThermostatTemperatureSensors(sections, entries, states);
   collectAlarmCompanions(sections, entries, devices, states, satelliteDevices, sensorDevices);
   collectSingleDeviceSensorTargets(sections, entries);
-  const adaptiveLighting = collectAdaptiveLightingGroups(entries, allEntries, devices, states);
+  const adaptiveLighting = collectAdaptiveLightingGroups(entries, index.adaptiveLightingEntries, devices, states);
   if (adaptiveLighting.length > 0) sections.adaptiveLighting = adaptiveLighting;
 
   sections.climate = sortIds(sections.climate, states);
@@ -531,10 +565,11 @@ export function classifyArea(
   sections.occupancy.sort((a, b) => compareIds(a.entityId, b.entityId, states));
   sections.satellites.sort((a, b) => compareIds(a.entityId, b.entityId, states));
   if (Object.keys(sensorDevices).length > 0) sections.sensorDevices = sensorDevices;
-  if (options.includeBermuda !== false) {
+  if (includeBermuda) {
     const bermuda = collectBermudaForArea(hass, areaId);
     if (bermuda.length > 0) sections.bermuda = bermuda;
   }
+  cache.results.set(cacheKey, sections);
   return sections;
 }
 
@@ -853,13 +888,87 @@ function appendNamedAutomations(
   }
 }
 
+interface RegistryIndex {
+  allEntries: RegistryEntry[];
+  devices: Record<string, DeviceEntry>;
+  byId: Map<string, RegistryEntry>;
+  byArea: Map<string, RegistryEntry[]>;
+  satelliteDevices: Set<string>;
+  automationEntries: RegistryEntry[];
+  adaptiveLightingEntries: RegistryEntry[];
+}
+
+const EMPTY_ENTITIES_KEY = {};
+const EMPTY_DEVICES_KEY = {};
+const registryIndexCache = new WeakMap<object, WeakMap<object, RegistryIndex>>();
+const normalizedEntriesCache = new WeakMap<object, RegistryEntry[]>();
+const deviceMapCache = new WeakMap<object, Record<string, DeviceEntry>>();
+
+function getRegistryIndex(hass: ClassifierHass): RegistryIndex {
+  const entitiesKey: object = hass.entities ?? EMPTY_ENTITIES_KEY;
+  const devicesKey: object = hass.devices ?? EMPTY_DEVICES_KEY;
+  let byDevices = registryIndexCache.get(entitiesKey);
+  const cached = byDevices?.get(devicesKey);
+  if (cached) return cached;
+
+  const allEntries = registryEntries(hass);
+  const devices = deviceMap(hass.devices);
+  const byId = new Map<string, RegistryEntry>();
+  const byArea = new Map<string, RegistryEntry[]>();
+  const satelliteDevices = new Set<string>();
+  const automationEntries: RegistryEntry[] = [];
+  const adaptiveLightingEntries: RegistryEntry[] = [];
+
+  for (const entry of allEntries) {
+    const id = entry.entity_id;
+    if (!id) continue;
+    byId.set(id, entry);
+    if (entry.device_id) {
+      if (id.startsWith("assist_satellite.") || isKioskSatellite(devices[entry.device_id])) {
+        satelliteDevices.add(entry.device_id);
+      }
+    }
+    if (isHidden(entry)) continue;
+    const areaId = areaOf(entry, devices);
+    if (areaId) {
+      const list = byArea.get(areaId);
+      if (list) list.push(entry);
+      else byArea.set(areaId, [entry]);
+    }
+    if (id.startsWith("automation.")) {
+      automationEntries.push(entry);
+    } else if (!isDiagnosticOrConfig(entry) && isAdaptiveLightingSwitch(entry)) {
+      adaptiveLightingEntries.push(entry);
+    }
+  }
+
+  const index: RegistryIndex = {
+    allEntries,
+    devices,
+    byId,
+    byArea,
+    satelliteDevices,
+    automationEntries,
+    adaptiveLightingEntries,
+  };
+  if (!byDevices) {
+    byDevices = new WeakMap<object, RegistryIndex>();
+    registryIndexCache.set(entitiesKey, byDevices);
+  }
+  byDevices.set(devicesKey, index);
+  return index;
+}
+
 function registryEntries(hass: ClassifierHass): RegistryEntry[] {
   const entities = hass.entities;
   if (!entities) return [];
-  if (Array.isArray(entities)) {
-    return entities.map((entry) => normalizeEntry(entry));
-  }
-  return Object.entries(entities).map(([key, entry]) => normalizeEntry(entry, key));
+  const cached = normalizedEntriesCache.get(entities);
+  if (cached) return cached;
+  const result = Array.isArray(entities)
+    ? entities.map((entry) => normalizeEntry(entry))
+    : Object.entries(entities).map(([key, entry]) => normalizeEntry(entry, key));
+  normalizedEntriesCache.set(entities, result);
+  return result;
 }
 
 function normalizeEntry(entry: RegistryEntry, key?: string): RegistryEntry {
@@ -871,10 +980,12 @@ function normalizeEntry(entry: RegistryEntry, key?: string): RegistryEntry {
 
 function deviceMap(devices: ClassifierHass["devices"]): Record<string, DeviceEntry> {
   if (!devices) return {};
-  if (Array.isArray(devices)) {
-    return Object.fromEntries(devices.map((device) => [device.id, device]));
-  }
-  return devices;
+  if (!Array.isArray(devices)) return devices;
+  const cached = deviceMapCache.get(devices);
+  if (cached) return cached;
+  const result = Object.fromEntries(devices.map((device) => [device.id, device]));
+  deviceMapCache.set(devices, result);
+  return result;
 }
 
 function areaOf(entry: RegistryEntry, devices: Record<string, DeviceEntry>): string | null {
@@ -990,11 +1101,11 @@ function assignLightLeds(
 
 function appendSatelliteMediaPlayers(
   sections: AreaSections,
-  allEntries: RegistryEntry[],
+  byId: ReadonlyMap<string, RegistryEntry>,
   devices: Record<string, DeviceEntry>,
   states: Record<string, EntityState>,
 ): void {
-  const byId = new Map(allEntries.map((entry) => [entry.entity_id, entry]));
+  if (sections.satellites.length === 0) return;
   const seen = new Set(sections.mediaPlayers);
   for (const item of sections.satellites) {
     const playerId = satelliteMediaPlayerId(item.entityId);
@@ -1015,16 +1126,15 @@ function appendSatelliteMediaPlayers(
  */
 function dropPlayersShownOnKioskCard(
   sections: AreaSections,
-  allEntries: RegistryEntry[],
+  byId: ReadonlyMap<string, RegistryEntry>,
   states: Record<string, EntityState>,
 ): void {
-  if (!kioskSatelliteCardType()) return;
-  const known = new Set(allEntries.map((entry) => entry.entity_id).filter((id) => id.length > 0));
+  if (sections.satellites.length === 0 || !kioskSatelliteCardType()) return;
   const covered = new Set<string>();
   for (const item of sections.satellites) {
     if (!item.deviceId) continue;
     const playerId = satelliteMediaPlayerId(item.entityId);
-    if (!playerId || (!states[playerId] && !known.has(playerId))) continue;
+    if (!playerId || (!states[playerId] && !byId.has(playerId))) continue;
     covered.add(playerId);
   }
   if (covered.size === 0) return;
