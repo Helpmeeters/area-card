@@ -1,9 +1,9 @@
 import { automationStateText, helperStateText } from "./automation-subtitle";
 import { alignDotWrappedStyles, buttonWrapStyles } from "./button-layout";
-import { climateSubtitle } from "./climate-subtitle";
+import { climateSubtitle, climateSubtitleItems } from "./climate-subtitle";
 import { lightTintBackgroundStyles, type RgbColor } from "./light-tint";
 import { pictureBackgroundStyles } from "./picture";
-import { emptyRollupDotClass, FLOOR_CHEVRON_PX, ROLLUP_ORDER, rollupDotClass, rollupDotStyles, sectionIcon, sectionRollups, type RollupId, type SectionRollup } from "./rollups";
+import { emptyRollupDotClass, FLOOR_CHEVRON_PX, ROLLUP_ORDER, rollupDotClass, rollupDotStyles, rollupLabel, sectionIcon, sectionRollups, type RollupId, type SectionRollup } from "./rollups";
 import type { AreaSections, EntityState } from "./sections";
 import { areaHash, BUBBLE_CARD_TYPE } from "./tags";
 
@@ -73,7 +73,11 @@ const STATE_LINE_STYLES = [
   "  text-overflow: ellipsis;",
   "  white-space: nowrap !important;",
   "}",
-  ".bubble-name-container > .bubble-state > ha-icon.area-card-subtitle-icon {",
+  ".bubble-name-container > .bubble-state .area-card-subtitle-item {",
+  "  pointer-events: auto;",
+  "  cursor: default;",
+  "}",
+  ".bubble-name-container > .bubble-state ha-icon.area-card-subtitle-icon {",
   "  display: inline-block;",
   "  width: 12px;",
   "  height: 12px;",
@@ -81,7 +85,7 @@ const STATE_LINE_STYLES = [
   "  vertical-align: 1px;",
   "  --mdc-icon-size: 12px;",
   "}",
-  ".bubble-name-container > .bubble-state > s.area-card-automation-disabled {",
+  ".bubble-name-container > .bubble-state s.area-card-automation-disabled {",
   "  text-decoration: line-through;",
   "}",
 ].join("\n");
@@ -101,7 +105,7 @@ export function buildButtonConfig(input: ButtonConfigInput): Record<string, unkn
       return {
         icon: sectionIcon(id),
         show_name: false,
-        show_icon: true,
+        show_icon: false,
         show_background: false,
         css_class: emptyRollupDotClass(id),
         tap_action: { action: "none" },
@@ -136,6 +140,7 @@ export function buildButtonConfig(input: ButtonConfigInput): Record<string, unkn
     sub_button: subButtons,
     styles: buttonStyles(
       rollups,
+      slots,
       input.picture,
       input.lightTint,
       input.presenceBadge,
@@ -169,8 +174,27 @@ function countSubtitle(rollups: readonly SectionRollup[]): string {
   return parts.join(", ");
 }
 
+/** Ordered tooltip strings matching each item rendered in the collapsed subtitle. */
+export function buildSubtitleTooltips(input: ButtonConfigInput): string[] {
+  const tips: string[] = [];
+  const climate = climateSubtitleItems(
+    input.sections.climate,
+    input.states ?? {},
+    input.name,
+    input.formatEntityState,
+  );
+  for (const item of climate) tips.push(item.tooltip);
+  const rollups = sectionRollups(input.sections, input.states ?? {}, input.disabledAutomations);
+  const helpers = rollups.find((rollup) => rollup.id === "helpers");
+  if (helpers) tips.push(rollupLabel(helpers));
+  const automations = rollups.find((rollup) => rollup.id === "automations");
+  if (automations) tips.push(rollupLabel(automations));
+  return tips;
+}
+
 function buttonStyles(
   rollups: ReturnType<typeof sectionRollups>,
+  slots: readonly RollupId[],
   picture: string | null | undefined,
   lightTint: RgbColor | null | undefined,
   presenceBadge: PresenceBadge | null | undefined,
@@ -178,7 +202,7 @@ function buttonStyles(
   unavailable: boolean | undefined,
   alignDots: boolean | undefined,
 ): string {
-  const parts = [buttonWrapStyles(), rollupDotStyles(rollups), STATE_LINE_STYLES];
+  const parts = [buttonWrapStyles(), rollupDotStyles(rollups, slots), STATE_LINE_STYLES];
   if (alignDots) parts.push(alignDotStyles());
   if (picture) parts.push(pictureBackgroundStyles(picture, "button"));
   else if (lightTint) parts.push(lightTintBackgroundStyles(lightTint, "button"));

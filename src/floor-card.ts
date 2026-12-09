@@ -529,7 +529,7 @@ class FloorCard extends HTMLElement {
       "box-sizing:border-box",
       `width:${FLOOR_CHEVRON_PX}px`,
       `height:${FLOOR_CHEVRON_PX}px`,
-      `margin-left:${DOT_GAP_PX}px`,
+      "margin-left:8px",
       "border-radius:18px",
       "background-color:var(--bubble-icon-background-color, rgba(255, 255, 255, 0.7))",
       "--mdc-icon-size:20px",
@@ -678,11 +678,15 @@ class FloorCard extends HTMLElement {
     if (dot.label) el.dataset.areaTip = dot.label;
     else delete el.dataset.areaTip;
     const empty = dot.state === "empty";
-    el.style.visibility = empty ? "hidden" : "visible";
+    el.style.visibility = "visible";
     el.style.pointerEvents = empty ? "none" : "auto";
     el.style.background = dot.background;
     el.style.color = dot.color;
     el.style.boxShadow = dot.ring ? `inset 0 0 0 1.5px ${dot.ring}` : "none";
+    const icon = el.querySelector("ha-icon");
+    if (icon instanceof HTMLElement) {
+      icon.style.display = empty ? "none" : "flex";
+    }
   }
 
   private chevronIcon(): string {

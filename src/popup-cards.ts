@@ -1,5 +1,6 @@
-import { adaptiveLightingCardConfig } from "./adaptive-lighting";
+import { adaptiveLightingCardConfig, manualHoldsForLight } from "./adaptive-lighting";
 import { alarmPanelCardConfig } from "./alarm-panel-card";
+import { alarmoCardType } from "./alarmo-card";
 import { formatBermudaDistance, type BermudaLocatedEntity } from "./bermuda";
 import { CAMERA_ROW_TAG } from "./camera-detections";
 import { formatDeviceSensors, sensorLabel } from "./device-row";
@@ -302,7 +303,7 @@ function sectionBody(
         const wrapped = lightExposesControls(states[entity])
           ? withDeviceSensors(card, absorbed, states, roomName, entity)
           : card;
-        return withLedDot(wrapped, sections.lightLeds[entity]);
+        return withLightChrome(wrapped, sections.lightLeds[entity], manualHoldsForLight(entity, states).length > 0);
       });
       for (const group of sections.adaptiveLighting ?? []) {
         cards.push(adaptiveLightingCardConfig(group, roomName));
@@ -564,11 +565,16 @@ function lightCard(
   };
 }
 
-function withLedDot(card: Record<string, unknown>, ledEntityId?: string): Record<string, unknown> {
-  if (!ledEntityId) return card;
+function withLightChrome(
+  card: Record<string, unknown>,
+  ledEntityId?: string,
+  manual = false,
+): Record<string, unknown> {
+  if (!ledEntityId && !manual) return card;
   return {
     type: LIGHT_ROW,
-    led_entity: ledEntityId,
+    ...(ledEntityId ? { led_entity: ledEntityId } : {}),
+    ...(manual ? { manual_control: true } : {}),
     card,
     grid_options: card.grid_options ?? FULL,
   };
@@ -1214,14 +1220,17 @@ function alarmCards(
   const allSystems = sections.alarmSystems ?? [];
   const systemsByPanel = new Map<string, AlarmSystemItem[]>();
   const orphanSystems: AlarmSystemItem[] = [];
-  const panelSet = new Set(sections.alarms);
+  const alarmoType = alarmoCardType();
+  const alarmoSet = alarmoType ? new Set(sections.alarmoPanels ?? []) : new Set<string>();
+  const ownPanels = sections.alarms.filter((entity) => !alarmoSet.has(entity));
+  const ownPanelSet = new Set(ownPanels);
 
   for (const system of allSystems) {
     const targetPanel =
-      system.panelEntityId && panelSet.has(system.panelEntityId)
+      system.panelEntityId && ownPanelSet.has(system.panelEntityId)
         ? system.panelEntityId
-        : sections.alarms.length === 1
-          ? sections.alarms[0]
+        : ownPanels.length === 1
+          ? ownPanels[0]
           : undefined;
     if (targetPanel) {
       const list = systemsByPanel.get(targetPanel);
@@ -1233,14 +1242,33 @@ function alarmCards(
   }
 
   for (const entity of sections.alarms) {
+    const title = entityTitle(entity, states, roomName);
+    const cardName = title && !title.startsWith("{{") ? title : undefined;
+    if (alarmoType && alarmoSet.has(entity)) {
+      const alarmoCard: Record<string, unknown> = {
+        type: alarmoType,
+        entity,
+        grid_options: FULL,
+      };
+      if (cardName) alarmoCard.name = cardName;
+      cards.push(
+        withDeviceSensors(
+          alarmoCard,
+          sections.deviceSensors?.[entity],
+          states,
+          roomName,
+          entity,
+        ),
+      );
+      continue;
+    }
     const panelTroubles = sections.alarmPanelTroubles?.[entity];
     const relatedSystems = systemsByPanel.get(entity);
-    const title = entityTitle(entity, states, roomName);
     cards.push(
       withDeviceSensors(
         alarmPanelCardConfig({
           entity,
-          name: title && !title.startsWith("{{") ? title : undefined,
+          name: cardName,
           roomName,
           states: alarmSupportedStates(states[entity]),
           panelTroubles,

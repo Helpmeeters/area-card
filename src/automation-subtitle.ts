@@ -1,10 +1,16 @@
+import { hideAreaDotTooltip, showAreaDotTooltip } from "./dot-tooltip";
 import { sectionIcon, type SectionRollup } from "./rollups";
 
 const STRIKE_OPEN = "\u2061";
 const STRIKE_CLOSE = "\u2062";
 /** Invisible slots. Bubble escapes HTML in state_content, so the icons are inserted later. */
+export const TEMPERATURE_ICON_MARK = "\u2060";
+export const HUMIDITY_ICON_MARK = "\u200C";
 export const AUTOMATION_ICON_MARK = "\u2063";
 export const HELPER_ICON_MARK = "\u2064";
+
+const TEMPERATURE_ICON = "mdi:thermometer";
+const HUMIDITY_ICON = "mdi:water-percent";
 
 export interface SubtitleSegment {
   kind: "text" | "strike" | "icon";
@@ -60,15 +66,34 @@ function encodeSubtitle(segments: readonly SubtitleSegment[]): string {
 }
 
 function iconMark(icon: string): string {
+  if (icon === TEMPERATURE_ICON) return TEMPERATURE_ICON_MARK;
+  if (icon === HUMIDITY_ICON) return HUMIDITY_ICON_MARK;
   return icon === sectionIcon("helpers") ? HELPER_ICON_MARK : AUTOMATION_ICON_MARK;
 }
 
 function iconName(mark: string): string {
+  if (mark === TEMPERATURE_ICON_MARK) return TEMPERATURE_ICON;
+  if (mark === HUMIDITY_ICON_MARK) return HUMIDITY_ICON;
   return mark === HELPER_ICON_MARK ? sectionIcon("helpers") : sectionIcon("automations");
 }
 
+function isIconMark(ch: string): boolean {
+  return (
+    ch === TEMPERATURE_ICON_MARK ||
+    ch === HUMIDITY_ICON_MARK ||
+    ch === HELPER_ICON_MARK ||
+    ch === AUTOMATION_ICON_MARK
+  );
+}
+
 function parseSubtitle(raw: string): SubtitleSegment[] | null {
-  if (!raw.includes(STRIKE_OPEN) && !raw.includes(HELPER_ICON_MARK) && !raw.includes(AUTOMATION_ICON_MARK)) {
+  if (
+    !raw.includes(STRIKE_OPEN) &&
+    !raw.includes(TEMPERATURE_ICON_MARK) &&
+    !raw.includes(HUMIDITY_ICON_MARK) &&
+    !raw.includes(HELPER_ICON_MARK) &&
+    !raw.includes(AUTOMATION_ICON_MARK)
+  ) {
     return null;
   }
   const segments: SubtitleSegment[] = [];
@@ -88,7 +113,7 @@ function parseSubtitle(raw: string): SubtitleSegment[] | null {
       i = end;
       continue;
     }
-    if (ch === HELPER_ICON_MARK || ch === AUTOMATION_ICON_MARK) {
+    if (isIconMark(ch)) {
       pushText();
       segments.push({ kind: "icon", icon: iconName(ch) });
       continue;
@@ -108,16 +133,8 @@ const CLAMP_PROPS = [
   "overflow",
 ];
 
-/**
- * Replace the marks in `.bubble-state` with icons and a struck disabled count.
- * Returns false when the line has no marks, so a repeat observer pass does nothing.
- */
-export function placeAutomationSubtitle(state: HTMLElement): boolean {
-  const raw = state.textContent ?? "";
-  const segments = parseSubtitle(raw);
-  if (!segments) return false;
-  const doc = state.ownerDocument;
-  const nodes = segments.map((segment) => {
+function buildSegmentNodes(doc: Document, segments: readonly SubtitleSegment[]): Node[] {
+  return segments.map((segment) => {
     if (segment.kind === "text") return doc.createTextNode(segment.text ?? "");
     if (segment.kind === "strike") {
       const struck = doc.createElement("s");
@@ -139,14 +156,77 @@ export function placeAutomationSubtitle(state: HTMLElement): boolean {
     icon.style.setProperty("--mdc-icon-size", "12px");
     return icon;
   });
-  state.replaceChildren(...nodes);
+}
+
+function syncItemTooltipTexts(state: HTMLElement, tooltips?: readonly string[]): void {
+  if (!tooltips || tooltips.length === 0 || typeof state.querySelectorAll !== "function") return;
+  const items = state.querySelectorAll(".area-card-subtitle-item");
+  items.forEach((node, index) => {
+    if (!(node instanceof HTMLElement)) return;
+    const tip = tooltips[index];
+    if (tip) {
+      if (node.dataset.subtitleTip !== tip) node.dataset.subtitleTip = tip;
+    } else if ("subtitleTip" in node.dataset) {
+      delete node.dataset.subtitleTip;
+    }
+  });
+}
+
+/**
+ * Replace the marks in `.bubble-state` with icons and a struck disabled count.
+ * When `tooltips` are provided, wraps each item in a hoverable span with a tooltip.
+ * Returns false when the line has no marks, so a repeat observer pass does nothing.
+ */
+export function placeAutomationSubtitle(state: HTMLElement, tooltips?: readonly string[]): boolean {
+  const raw = state.textContent ?? "";
+  const segments = parseSubtitle(raw);
+  if (!segments) {
+    syncItemTooltipTexts(state, tooltips);
+    return false;
+  }
+  const doc = state.ownerDocument;
+  if (tooltips && tooltips.length > 0) {
+    const tokens = raw.split(/( · |, )/);
+    const nodes: Node[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i] ?? "";
+      if (i % 2 === 1) {
+        nodes.push(doc.createTextNode(token));
+        continue;
+      }
+      const itemIndex = i / 2;
+      const itemSegments = parseSubtitle(token) ?? [{ kind: "text" as const, text: token }];
+      const span = doc.createElement("span");
+      span.className = "area-card-subtitle-item";
+      span.append(...buildSegmentNodes(doc, itemSegments));
+      const tip = tooltips[itemIndex];
+      if (tip) {
+        span.dataset.subtitleTip = tip;
+        span.addEventListener("pointerenter", () => {
+          const text = span.dataset.subtitleTip;
+          if (text) showAreaDotTooltip(span, text);
+        });
+        span.addEventListener("focus", () => {
+          const text = span.dataset.subtitleTip;
+          if (text) showAreaDotTooltip(span, text);
+        });
+        span.addEventListener("pointerleave", hideAreaDotTooltip);
+        span.addEventListener("blur", hideAreaDotTooltip);
+        span.addEventListener("pointerdown", hideAreaDotTooltip);
+      }
+      nodes.push(span);
+    }
+    state.replaceChildren(...nodes);
+  } else {
+    state.replaceChildren(...buildSegmentNodes(doc, segments));
+  }
   for (const prop of CLAMP_PROPS) state.style.removeProperty(prop);
   return true;
 }
 
 /** Collapsed button subtitle only. The popup header uses a different `.bubble-state`. */
-export function syncAutomationSubtitle(root: ParentNode): void {
+export function syncAutomationSubtitle(root: ParentNode, tooltips?: readonly string[]): void {
   const state = root.querySelector(".bubble-name-container > .bubble-state");
   if (!(state instanceof HTMLElement)) return;
-  placeAutomationSubtitle(state);
+  placeAutomationSubtitle(state, tooltips);
 }

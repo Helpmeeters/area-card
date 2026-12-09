@@ -59,7 +59,7 @@ Valid section IDs:
 
 ### Collapsed Dot Row
 
-The collapsed button keeps one 22px dot slot for every section except `climate`, `occupancy`, `buttons`, `scenes`, `scripts`, `helpers`, and `automations`, in fixed order so stacked rooms line up:
+The collapsed button keeps one 15px dot slot for every section except `climate`, `occupancy`, `buttons`, `scenes`, `scripts`, `helpers`, and `automations`, in fixed order so stacked rooms line up:
 
 1. `lights`
 2. `media`
@@ -72,11 +72,11 @@ The collapsed button keeps one 22px dot slot for every section except `climate`,
 9. `alarms`
 10. `vacuums`
 
-Each dot shows that section's icon:
+Each dot slot renders in one of three states:
 
-- **Filled**: when the section is active.
-- **Hollow ring**: when the section is present in the area (or floor) but nothing is active.
-- **Invisible**: when the section is absent (unless hidden via `hide_sections` or floor-wide hiding, in which case the slot is omitted).
+- **Filled with icon**: when the section is active.
+- **Hollow ring with icon**: when the section is present in the area (or floor) but nothing is active.
+- **Hollow ring without icon**: when the section is absent (unless hidden via `hide_sections` or floor-wide hiding, in which case the slot is omitted).
 
 Active criteria per dotted section:
 
@@ -100,9 +100,9 @@ Responsive layout on narrow cards:
 
 The collapsed button shows a single subtitle line under the room name when any of the following are present (otherwise no subtitle is shown):
 
-1. **Climate**: repeats only the temperature and humidity sensor titles and states, separated by ` · `. Thermostats, humidifiers, water heaters, and other environment readings stay off this line.
-2. **Helpers**: on/off helpers read `X/Y` followed by the helpers cog icon. (Helper selects and timers stay out of this count.)
-3. **Automations**: reads `X/Y` followed by the automations flash icon.
+1. **Climate**: shows each temperature (`mdi:thermometer`) and humidity (`mdi:water-percent`) sensor icon followed by its formatted state, separated by ` · ` (hovering or focusing shows the full sensor name and value in a tooltip). Thermostats, humidifiers, water heaters, and other environment readings stay off this line.
+2. **Helpers**: on/off helpers read `X/Y` followed by the helpers cog icon (tooltip shows `Helpers X/Y On`). (Helper selects and timers stay out of this count.)
+3. **Automations**: reads `X/Y` followed by the automations flash icon (tooltip shows the full automation summary).
    - A disabled automation count is appended with `+` and the disabled count struck through: e.g. 1 on, 1 off, 3 disabled reads `1/2+` with `3` struck, then the automations icon; 1 disabled and none on/off reads `0/0+` with `1` struck, then the automations icon. A zero disabled count omits `+0`.
 
 Separators:
@@ -132,7 +132,7 @@ Each non-empty section renders as its own card (`custom:area-card-section-card`)
 Each section card heading uses its section icon to the left of the title.
 
 - **Climate**: lists temperature and humidity sensors, thermostats, humidifiers, water heaters, and extra environment readings (illuminance, carbon dioxide, carbon monoxide, particulate matter, air quality, volatile organic compounds, moisture, and standalone pressure). Temperature sensors on the same device as a `climate.*` thermostat are omitted from the room's Climate section and collapsed subtitle (since thermostat cards already display the thermostat's temperature), while remaining available for the floor header's median temperature; same-device humidity sensors stay listed. Sensor rows and water heaters are entity cards; thermostats default to the bundled Mushroom climate card (configurable per card instance via **Thermostat Card** in room-page edit mode); humidifiers use the humidifier card with target humidity control. Default thermostats and humidifiers toggle from the icon while the rest of the row opens more-info.
-- **Lights**: all lights (both on/off and dimmable/color/light-group rows) toggle from the icon while the rest of the row opens more-info; dimmable lights keep the Mushroom light card controls. A `switch.*_led` on the same device renders as a dot on the right of that light and toggles only the LED. Adaptive Lighting switches (`platform: adaptive_lighting`, or `switch.adaptive_lighting_*`) are swept out of **Switches** and grouped by Adaptive Lighting device into one full-width Adaptive Lighting card per instance at the bottom of **Lights**. Each card shows a Kelvin gradient bar (current `color_temp_kelvin` tick), live Kelvin/brightness readout, a main on/off control, Color / Brightness / Sleep companion toggles with tooltips, and an expandable settings panel (`adaptive_lighting.change_switch_settings`) for min/max brightness, min/max color temp, sleep brightness/color temp, and reset to configuration defaults.
+- **Lights**: all lights (both on/off and dimmable/color/light-group rows) toggle from the icon while the rest of the row opens more-info; dimmable lights keep the Mushroom light card controls. A `switch.*_led` on the same device renders as a dot on the right of that light and toggles only the LED. A light (or a member of a light group) listed in an Adaptive Lighting switch's `manual_control`, `manual_control_brightness`, or `manual_control_color` shows a crossed-out sun (`mdi:weather-sunny-off`); clicking it calls `adaptive_lighting.set_manual_control` with `manual_control: false` to release that light. Adaptive Lighting switches (`platform: adaptive_lighting`, or `switch.adaptive_lighting_*`) are swept out of **Switches** and grouped by Adaptive Lighting device into one full-width Adaptive Lighting card per instance at the bottom of **Lights**. Each card shows a Kelvin gradient bar (current `color_temp_kelvin` tick), live Kelvin/brightness readout, a main on/off control, Color / Brightness / Sleep companion toggles with tooltips, and an expandable settings panel (`adaptive_lighting.change_switch_settings`) for min/max brightness, min/max color temp, sleep brightness/color temp, and reset to configuration defaults.
 - **Switches & Covers**: switches and `cover.*` openings toggle from the icon while the rest of the row opens more-info.
 - **Media & Satellites**:
   - Entities belonging to a kiosk satellite stay on the one **Satellites** card.
@@ -140,7 +140,7 @@ Each section card heading uses its section icon to the left of the title.
   - `assist_satellite.<name>_assist_satellite` pairs with `media_player.<name>` (even if the player has no area). That player appears under **Media players** when Kiosk Satellite Card is not loaded or the satellite has no device. When Kiosk Satellite Card is loaded and showing Now Playing, the paired player is omitted from **Media players** (Now Playing remains shown while idle, off, unknown, or unavailable).
 - **Cameras**: each camera renders as a `picture-entity` card with `camera_view: auto`, showing its picture rather than only its name; tapping opens more-info.
 - **Other Sensors, Locks, Alarms, Vacuums**: follow Satellites in that order. An Other Sensors row is an entity card (non-climate `sensor.*` and non-opening/occupancy `binary_sensor.*` entities), grouped by device under a device subheading when assigned to a named device. Lock, alarm control panel, and vacuum rows are full width.
-- **Alarms & Companions**: each `alarm_control_panel` renders as a compact full-width `area-card-alarm-panel` card that absorbs the panel's own trouble sensors and related Alarm.com Security System hub entities (Recent Activity as the clickable subtitle, active trouble/battery/warning alerts as compact header pills combining `sensor_low_battery` with `low_battery_count` devices without duplication, a compact 3-way `Disarmed / Home / Away` segmented mode control derived from `supported_features`, and compact `Stop Alarms` / `Clear Alarms In Memory` action buttons on the same control row). Every absorbed entity remains reachable for its individual `more-info` popup — directly via tapping the panel icon/title, Recent Activity subtitle, or warning pills, long-pressing or right-clicking action buttons, or via the header `⋯` entity menu. Orphan Security System hubs without a panel in the same area fall back to standalone cards, Keypad devices render underneath (omitting `None` battery status and debug buttons), and active trouble alerts also surface an `Alarm Alerts` chip in **Status**.
+- **Alarms & Companions**: each `alarm_control_panel` renders as a compact full-width `area-card-alarm-panel` card that absorbs the panel's own trouble sensors and related Alarm.com Security System hub entities (Recent Activity as the clickable subtitle, active trouble/battery/warning alerts as compact header pills combining `sensor_low_battery` with `low_battery_count` devices without duplication, a compact 3-way `Disarmed / Home / Away` segmented mode control derived from `supported_features`, and compact `Stop Alarms` / `Clear Alarms In Memory` action buttons on the same control row). When **Alarmo Card** (`custom:alarmo-card`) is installed, `alarm_control_panel` entities backed by the Alarmo integration (`platform: alarmo` or device model `Alarmo`) render using `custom:alarmo-card` instead of `area-card-alarm-panel` (falling back to `area-card-alarm-panel` when Alarmo Card is not installed). Every absorbed entity remains reachable for its individual `more-info` popup — directly via tapping the panel icon/title, Recent Activity subtitle, or warning pills, long-pressing or right-clicking action buttons, or via the header `⋯` entity menu. Orphan Security System hubs without a panel in the same area fall back to standalone cards, Keypad devices render underneath (omitting `None` battery status and debug buttons), and active trouble alerts also surface an `Alarm Alerts` chip in **Status**.
 - **Buttons, Scenes, Scripts**: follow Vacuums, before Helpers. Tapping a button or input button presses it (holding opens more-info). Tapping a scene or script turns it on.
 - **Helpers & Automations**:
   - `input_boolean` helpers toggle from the icon while the rest of the row opens more-info.

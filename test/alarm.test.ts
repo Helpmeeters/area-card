@@ -10,6 +10,7 @@ import {
   alarmPanelSubtitle,
   type AlarmPanelCardConfig,
 } from "../src/alarm-panel-card";
+import { ALARMO_CARD_TAG, alarmoCardType } from "../src/alarmo-card";
 import { buildBatteryIndex, shownBattery } from "../src/battery";
 import { buildButtonConfig } from "../src/button-config";
 import { sectionTooltipCards } from "../src/dot-tooltip";
@@ -894,6 +895,181 @@ describe("enum battery_status support", () => {
       percent: 65,
       level: "yellow",
       label: "65%",
+    });
+  });
+});
+
+function withCustomElements<T>(defined: ReadonlySet<string>, fn: () => T): T {
+  const prev = Object.getOwnPropertyDescriptor(globalThis, "customElements");
+  Object.defineProperty(globalThis, "customElements", {
+    configurable: true,
+    writable: true,
+    value: {
+      get: (name: string) => (defined.has(name) ? class {} : undefined),
+    },
+  });
+  try {
+    return fn();
+  } finally {
+    if (prev) Object.defineProperty(globalThis, "customElements", prev);
+    else delete (globalThis as { customElements?: unknown }).customElements;
+  }
+}
+
+describe("Alarmo card integration", () => {
+  it("detects Alarmo panels via platform or device model and clears them on hide_sections", () => {
+    const hass: ClassifierHass = {
+      areas: { front_door: { area_id: "front_door", name: "Front Entry" } },
+      devices: {
+        alarmo_dev: {
+          id: "alarmo_dev",
+          name: "Alarmo",
+          manufacturer: "@nielsfaber",
+          model: "Alarmo",
+          area_id: "front_door",
+        },
+        alarmo_model_only: {
+          id: "alarmo_model_only",
+          name: "Garage Alarmo",
+          model: "Alarmo",
+          area_id: "front_door",
+        },
+        other_dev: {
+          id: "other_dev",
+          name: "Other Panel",
+          model: "Generic",
+          area_id: "front_door",
+        },
+      },
+      entities: [
+        entry("alarm_control_panel.alarmo", { device_id: "alarmo_dev", platform: "alarmo" }),
+        entry("alarm_control_panel.garage_alarmo", { device_id: "alarmo_model_only", platform: null }),
+        entry("alarm_control_panel.other", { device_id: "other_dev", platform: "manual" }),
+      ],
+      states: {
+        "alarm_control_panel.alarmo": state("alarm_control_panel.alarmo", "disarmed", {
+          friendly_name: "Alarmo",
+          supported_features: 11,
+        }),
+        "alarm_control_panel.garage_alarmo": state("alarm_control_panel.garage_alarmo", "disarmed", {
+          friendly_name: "Garage Alarmo",
+          supported_features: 3,
+        }),
+        "alarm_control_panel.other": state("alarm_control_panel.other", "disarmed", {
+          friendly_name: "Other Panel",
+          supported_features: 3,
+        }),
+      },
+    };
+
+    const sections = classifyArea(hass, "front_door");
+    assert.deepEqual(sections.alarmoPanels, [
+      "alarm_control_panel.alarmo",
+      "alarm_control_panel.garage_alarmo",
+    ]);
+
+    const hidden = withoutSections(sections, ["alarms"]);
+    assert.equal(hidden.alarmoPanels, undefined);
+
+    const changed = { ...sections, alarmoPanels: ["alarm_control_panel.alarmo"] };
+    assert.notEqual(
+      membershipKey("front_door", "Front Entry", "mdi:door", sections),
+      membershipKey("front_door", "Front Entry", "mdi:door", changed),
+    );
+  });
+
+  it("renders custom:alarmo-card for Alarmo panels when alarmo-card is installed and falls back otherwise", () => {
+    const hass: ClassifierHass = {
+      areas: { front_door: { area_id: "front_door", name: "Front Entry" } },
+      devices: {
+        alarmo_dev: {
+          id: "alarmo_dev",
+          name: "Alarmo",
+          manufacturer: "@nielsfaber",
+          model: "Alarmo",
+          area_id: "front_door",
+        },
+        other_dev: {
+          id: "other_dev",
+          name: "Panel",
+          area_id: "front_door",
+        },
+      },
+      entities: [
+        entry("alarm_control_panel.alarmo", { device_id: "alarmo_dev", platform: "alarmo" }),
+        entry("alarm_control_panel.other", { device_id: "other_dev", platform: "alarmdotcom" }),
+      ],
+      states: {
+        "alarm_control_panel.alarmo": state("alarm_control_panel.alarmo", "disarmed", {
+          friendly_name: "Alarmo",
+          supported_features: 11,
+        }),
+        "alarm_control_panel.other": state("alarm_control_panel.other", "disarmed", {
+          friendly_name: "Front Entry Panel",
+          supported_features: 3,
+        }),
+      },
+    };
+    const sections = classifyArea(hass, "front_door");
+
+    // Without alarmo-card registered -> both panels use our area-card-alarm-panel
+    withCustomElements(new Set(), () => {
+      assert.equal(alarmoCardType(), undefined);
+      const cards = sectionPopupCards("alarms", sections, hass.states!, "Front Entry", new Set(), {
+        literalState: true,
+        viewportWidth: 900,
+      }).slice(1);
+      const alarmoCard = cards.find((c) => c.entity === "alarm_control_panel.alarmo");
+      const otherCard = cards.find((c) => c.entity === "alarm_control_panel.other");
+      assert.equal(alarmoCard?.type, ALARM_PANEL_CARD);
+      assert.equal(otherCard?.type, ALARM_PANEL_CARD);
+    });
+
+    // With alarmo-card registered -> Alarmo uses custom:alarmo-card, non-Alarmo keeps area-card-alarm-panel
+    withCustomElements(new Set([ALARMO_CARD_TAG]), () => {
+      assert.equal(alarmoCardType(), "custom:alarmo-card");
+      const cards = sectionPopupCards("alarms", sections, hass.states!, "Front Entry", new Set(), {
+        literalState: true,
+        viewportWidth: 900,
+      }).slice(1);
+      const alarmoCard = cards.find((c) => c.entity === "alarm_control_panel.alarmo");
+      const otherCard = cards.find((c) => c.entity === "alarm_control_panel.other");
+      assert.deepEqual(alarmoCard, {
+        type: "custom:alarmo-card",
+        entity: "alarm_control_panel.alarmo",
+        name: "Alarmo",
+        grid_options: { columns: 12 },
+      });
+      assert.equal(otherCard?.type, ALARM_PANEL_CARD);
+    });
+  });
+
+  it("keeps orphan Alarm.com system cards visible when the only panel in the area is rendered with Alarmo Card", () => {
+    const hass = liveFrontEntryFixture();
+    const sections = classifyArea(hass, "front_door");
+    const mixed = {
+      ...sections,
+      alarms: ["alarm_control_panel.alarmo"],
+      alarmoPanels: ["alarm_control_panel.alarmo"],
+      alarmPanelTroubles: undefined,
+    };
+    const states: Record<string, EntityState> = {
+      ...hass.states!,
+      "alarm_control_panel.alarmo": state("alarm_control_panel.alarmo", "disarmed", {
+        friendly_name: "Alarmo",
+        supported_features: 11,
+      }),
+    };
+
+    withCustomElements(new Set([ALARMO_CARD_TAG]), () => {
+      const cards = sectionPopupCards("alarms", mixed, states, "Front Entry", new Set(), {
+        literalState: true,
+        viewportWidth: 900,
+      }).slice(1);
+      assert.equal(cards.some((c) => c.type === "custom:alarmo-card" && c.entity === "alarm_control_panel.alarmo"), true);
+      // Alarm.com system cards are not swallowed by the Alarmo card
+      assert.equal(cards.some((c) => c.entity === "sensor.front_entry_reutter_s_home_recent_activity"), true);
+      assert.equal(cards.some((c) => c.entity === "button.front_entry_reutter_s_home_stop_alarms"), true);
     });
   });
 });

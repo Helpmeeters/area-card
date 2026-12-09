@@ -6,7 +6,7 @@ import { createBatteryButton, syncBatteryButton, syncBatteryReadouts } from "./b
 import type { BatteryMode } from "./battery";
 import { loadDisabledAutomations } from "./automations";
 import { bermudaBadgeSummary } from "./bermuda";
-import { buildButtonConfig, type ButtonConfigInput } from "./button-config";
+import { buildButtonConfig, buildSubtitleTooltips, type ButtonConfigInput } from "./button-config";
 import { syncButtonDotLayout } from "./button-layout";
 import { averageLightColor, lightTintBackgroundStyles, type RgbColor } from "./light-tint";
 import { stripRoomName } from "./names";
@@ -49,6 +49,7 @@ import {
   type AreaIdentitySummary,
 } from "./frigate-identity";
 import { syncCardThemeFallback } from "./theme";
+import { ALARMO_CARD_TAG, alarmoCardType } from "./alarmo-card";
 import "./floor-card";
 import "./floors-card";
 import "./adaptive-lighting";
@@ -331,10 +332,21 @@ function applyPinnedSideBySide(card: HTMLElement, follow = true): void {
   }
 
   for (const host of pinnedInnerHosts(card)) {
-    if (host.localName !== "area-card-light-row") continue;
+    if (host.localName !== "area-card-light-row" && host.localName !== "area-card-local-light-row") continue;
+    const split = sideBySide && actionsVisible;
     const dot = host.querySelector(".area-card-led-dot");
-    if (!(dot instanceof HTMLElement)) continue;
-    dot.style.right = sideBySide && actionsVisible ? "calc(50% + 16px)" : "16px";
+    if (dot instanceof HTMLElement) dot.style.right = split ? "calc(50% + 16px)" : "16px";
+    const sun = host.querySelector(".area-card-manual-sun");
+    if (sun instanceof HTMLElement) {
+      const besideLed = dot instanceof HTMLElement;
+      sun.style.right = split
+        ? besideLed
+          ? "calc(50% + 36px)"
+          : "calc(50% + 16px)"
+        : besideLed
+          ? "36px"
+          : "16px";
+    }
   }
 
   if (follow && sideBySide && !actionsVisible && card.isConnected) {
@@ -450,6 +462,7 @@ class AreaCard extends HTMLElement {
   private pendingPinSeq = 0;
   private pendingEntityOrder = new Map<string, { order: AreaEntityOrder; seq: number }>();
   private pendingOrderSeq = 0;
+  private watchingAlarmoCard = false;
   private readonly onResize = () => {
     const width = window.innerWidth;
     if (width === this.lastViewport) return;
@@ -761,6 +774,18 @@ class AreaCard extends HTMLElement {
     this.roomName = name;
     const visibleSections = view.sections;
     this.visibleSections = visibleSections;
+    if (
+      !this.watchingAlarmoCard &&
+      (visibleSections.alarmoPanels?.length ?? 0) > 0 &&
+      !alarmoCardType() &&
+      typeof customElements !== "undefined" &&
+      typeof customElements.whenDefined === "function"
+    ) {
+      this.watchingAlarmoCard = true;
+      void customElements.whenDefined(ALARMO_CARD_TAG).then(() => {
+        if (this.isConnected) this.schedule();
+      });
+    }
     this.hasThermostats = visibleSections.climate.some((id) => id.startsWith("climate."));
     if (!demo) this.mediaPlayerOrder = areaMediaPlayers(visibleSections);
     const states = view.content.states;
@@ -907,7 +932,8 @@ class AreaCard extends HTMLElement {
     if (!root) return;
     this.syncPresencePill(root);
     syncAreaDotTooltips(root, this.dotTooltipSource);
-    syncAutomationSubtitle(root);
+    const subtitleTooltips = this.buttonInput ? buildSubtitleTooltips(this.buttonInput) : undefined;
+    syncAutomationSubtitle(root, subtitleTooltips);
     this.syncButtonLayout(root);
   }
 

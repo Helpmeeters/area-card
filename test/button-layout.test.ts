@@ -101,9 +101,9 @@ describe("computeButtonDotLayout", () => {
       visibleDotCount: 3,
       alignDots: false,
     };
-    // Available on row 1: 360 - 50 - 20 - 142 = 148px
-    assert.equal(computeButtonDotLayout({ ...base, nameRowWidth: 120 }).wrapDots, false);
-    assert.equal(computeButtonDotLayout({ ...base, nameRowWidth: 175 }).wrapDots, true);
+    // Available on row 1: 360 - 50 - 20 - dotsBankWidth(5) (99px) = 191px
+    assert.equal(computeButtonDotLayout({ ...base, nameRowWidth: 160 }).wrapDots, false);
+    assert.equal(computeButtonDotLayout({ ...base, nameRowWidth: 210 }).wrapDots, true);
   });
 
   it("respects exact boundary and 0.5px subpixel tolerance", () => {

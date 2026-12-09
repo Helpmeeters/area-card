@@ -1,8 +1,11 @@
+import { manualHoldsForLight, type AdaptiveLightingManualHold } from "./adaptive-lighting";
+import { dismissAreaDotTooltip, hideAreaDotTooltip, showAreaDotTooltip } from "./dot-tooltip";
 import type { ClassifierHass } from "./sections";
 
 interface LightRowConfig {
   card?: Record<string, unknown>;
   led_entity?: string;
+  manual_control?: boolean;
 }
 
 interface CardElement extends HTMLElement {
@@ -29,6 +32,7 @@ class AreaCardLightRow extends HTMLElement {
   private _hass?: ServiceHass;
   private cardEl?: CardElement;
   private dotEl?: HTMLButtonElement;
+  private sunEl?: HTMLButtonElement;
   private cardType?: string;
 
   createRenderRoot(): HTMLElement {
@@ -48,10 +52,11 @@ class AreaCardLightRow extends HTMLElement {
     this.mount();
   }
 
-  set hass(value: ServiceHass) {
+    set hass(value: ServiceHass) {
     this._hass = value;
     if (this.cardEl) this.cardEl.hass = value;
     this.paintDot();
+    this.paintSun();
   }
 
   get hass(): ServiceHass | undefined {
@@ -77,6 +82,7 @@ class AreaCardLightRow extends HTMLElement {
     this.cardEl.setConfig?.(card);
     if (this._hass) this.cardEl.hass = this._hass;
     this.paintDot();
+    this.paintSun();
   }
 
   private paintDot(): void {
@@ -129,6 +135,93 @@ class AreaCardLightRow extends HTMLElement {
     this.dotEl = dot;
     this.append(dot);
     return dot;
+  }
+
+  private lightEntityId(): string | undefined {
+    let current: unknown = this.config?.card;
+    for (let depth = 0; depth < 4; depth += 1) {
+      if (!current || typeof current !== "object" || Array.isArray(current)) return undefined;
+      const entity = (current as { entity?: unknown }).entity;
+      if (typeof entity === "string" && entity.length > 0) return entity;
+      current = (current as { card?: unknown }).card;
+    }
+    return undefined;
+  }
+
+  private holds(): AdaptiveLightingManualHold[] {
+    const lightId = this.lightEntityId();
+    if (!lightId) return [];
+    return manualHoldsForLight(lightId, this._hass?.states ?? {});
+  }
+
+  private paintSun(): void {
+    const holds = this.holds();
+    if (holds.length === 0) {
+      this.sunEl?.remove();
+      this.sunEl = undefined;
+      return;
+    }
+    const sun = this.ensureSun();
+    sun.style.right = this.dotEl ? "36px" : "16px";
+    const names = holds.flatMap((hold) => hold.lights);
+    sun.dataset.areaTip = `Out of sync\nClick to release ${names.length === 1 ? "this light" : "these lights"} back to Adaptive Lighting`;
+  }
+
+  private ensureSun(): HTMLButtonElement {
+    if (this.sunEl) return this.sunEl;
+    const sun = document.createElement("button");
+    sun.type = "button";
+    sun.className = "area-card-manual-sun";
+    sun.setAttribute("aria-label", "Release back to Adaptive Lighting");
+    const icon = document.createElement("ha-icon");
+    icon.setAttribute("icon", "mdi:weather-sunny-off");
+    icon.style.setProperty("--mdc-icon-size", "16px");
+    sun.append(icon);
+    Object.assign(sun.style, {
+      position: "absolute",
+      right: "16px",
+      top: "20px",
+      width: "18px",
+      height: "18px",
+      padding: "0",
+      margin: "0",
+      border: "none",
+      background: "transparent",
+      color: "var(--warning-color, #ff9800)",
+      zIndex: "3",
+      cursor: "pointer",
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+    });
+    const show = () => {
+      const text = sun.dataset.areaTip;
+      if (text) showAreaDotTooltip(sun, text);
+    };
+    sun.addEventListener("pointerenter", show);
+    sun.addEventListener("focus", show);
+    sun.addEventListener("pointerleave", dismissAreaDotTooltip);
+    sun.addEventListener("blur", hideAreaDotTooltip);
+    sun.addEventListener("pointerdown", (event) => {
+      event.stopPropagation();
+      hideAreaDotTooltip();
+    });
+    sun.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const current = this.holds();
+      if (!this._hass?.callService || current.length === 0) return;
+      for (const hold of current) {
+        void this._hass.callService("adaptive_lighting", "set_manual_control", {
+          entity_id: hold.switchId,
+          lights: hold.lights,
+          manual_control: false,
+        });
+      }
+    });
+    this.sunEl = sun;
+    this.append(sun);
+    return sun;
   }
 }
 

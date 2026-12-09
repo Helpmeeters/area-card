@@ -219,7 +219,7 @@ export function syncButtonDotLayout(root: ShadowRoot, alignDots: boolean): numbe
       if (!(node instanceof HTMLElement)) continue;
       if (!node.className.includes("area-dot-")) continue;
       slotCount += 1;
-      if (!node.className.includes("-empty")) visibleDotCount += 1;
+      visibleDotCount += 1;
     }
   }
 

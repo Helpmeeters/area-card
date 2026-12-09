@@ -175,6 +175,8 @@ export interface AreaSections {
   deviceSensors?: Record<string, string[]>;
   locks: string[];
   alarms: string[];
+  /** `alarm_control_panel` entity ids backed by the Alarmo integration. */
+  alarmoPanels?: string[];
   /** Diagnostic trouble/malfunction binary sensors on alarm_control_panel devices (`panelEntityId -> binary_sensor[]`). */
   alarmPanelTroubles?: Record<string, string[]>;
   /** Alarm system hub devices (e.g. Alarm.com Security System) assigned to the area. */
@@ -303,6 +305,7 @@ export function classifyArea(
 
   const pressureByDevice = new Map<string, string>();
   const atmosphericByDevice = new Map<string, string>();
+  const alarmoPanels: string[] = [];
   for (const entry of entries) {
     if (!entry.device_id) continue;
     const pressureClass = deviceClass(entry, states[entry.entity_id]);
@@ -376,7 +379,12 @@ export function classifyArea(
     }
 
     if (domain === "alarm_control_panel") {
-      if (!suppressed) sections.alarms.push(id);
+      if (!suppressed) {
+        sections.alarms.push(id);
+        if (isAlarmoEntity(entry, device)) {
+          alarmoPanels.push(id);
+        }
+      }
       continue;
     }
 
@@ -515,6 +523,7 @@ export function classifyArea(
   sections.sensors = sortIds(sections.sensors, states);
   sections.locks = sortIds(sections.locks, states);
   sections.alarms = sortIds(sections.alarms, states);
+  if (alarmoPanels.length > 0) sections.alarmoPanels = sortIds(alarmoPanels, states);
   sections.vacuums = sortIds(sections.vacuums, states);
   sections.buttons = sortIds(sections.buttons, states);
   sections.scenes = sortIds(sections.scenes, states);
@@ -620,6 +629,7 @@ export function membershipKey(areaId: string, name: string, icon: string, sectio
     deviceSensors,
     sections.locks.join(","),
     sections.alarms.join(","),
+    (sections.alarmoPanels ?? []).join(","),
     alarmPanelTroubles,
     alarmSystems,
     alarmKeypads,
@@ -1450,6 +1460,15 @@ function extractKeypadName(
   }
   const fallback = (device?.name || "").trim();
   return fallback || "Keypad";
+}
+
+function isAlarmoEntity(
+  entry: RegistryEntry | undefined,
+  device: DeviceEntry | undefined,
+): boolean {
+  if (entry?.platform?.toLowerCase() === "alarmo") return true;
+  if (device?.model?.toLowerCase() === "alarmo") return true;
+  return false;
 }
 
 function alarmActionButtonRank(entityId: string): number {

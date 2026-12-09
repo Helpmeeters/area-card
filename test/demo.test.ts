@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { HUMIDITY_ICON_MARK, TEMPERATURE_ICON_MARK } from "../src/automation-subtitle";
 import { climateSubtitle } from "../src/climate-subtitle";
 import {
   AREA_CARD_CONFIG_FORM,
@@ -169,7 +170,7 @@ describe("demo config", () => {
     );
 
     const climate = climateSubtitle(view.content.sections.climate, view.content.states, view.content.name);
-    assert.equal(climate, "Temperature 72 °F · Humidity 44 %");
+    assert.equal(climate, `${TEMPERATURE_ICON_MARK} 72 °F · ${HUMIDITY_ICON_MARK} 44 %`);
     assert.equal(String(view.button.state_content).includes(climate), true);
     assert.equal(climate.includes("Illuminance"), false);
     assert.equal(climate.includes("Thermostat"), false);

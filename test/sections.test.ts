@@ -4,11 +4,13 @@ import {
   automationStateText,
   automationSubtitleSegments,
   helperStateText,
+  HUMIDITY_ICON_MARK,
   placeAutomationSubtitle,
+  TEMPERATURE_ICON_MARK,
 } from "../src/automation-subtitle";
-import { buildButtonConfig } from "../src/button-config";
+import { buildButtonConfig, buildSubtitleTooltips } from "../src/button-config";
 import { computeCameraDetectionBadges } from "../src/camera-detections";
-import { climateSubtitle } from "../src/climate-subtitle";
+import { climateSubtitle, climateSubtitleItems } from "../src/climate-subtitle";
 import { formatDeviceSensors } from "../src/device-row";
 import { floorExpandedKey, floorRuntimeConfig, parseFloorExpanded } from "../src/floor-state";
 import { areasOnFloor, floorDisplay } from "../src/floors";
@@ -838,11 +840,19 @@ describe("popup and button configs", () => {
     assert.equal(offDots.length, otherDots.length);
 
     const styles = String(inactive.styles);
-    assert.match(styles, /opacity: 0 !important/);
-    assert.match(styles, /visibility: hidden !important/);
+    assert.equal(styles.includes("opacity: 0 !important"), false);
+    assert.equal(styles.includes("visibility: hidden !important"), false);
     assert.match(styles, /pointer-events: none !important/);
-    assert.match(styles, /width: 22px !important/);
-    assert.match(styles, /--mdc-icon-size: 14px/);
+    assert.match(styles, /width: 15px !important/);
+    assert.match(styles, /--mdc-icon-size: 10px/);
+    assert.match(
+      styles,
+      /\.bubble-sub-button\[class\*="area-dot-"\]\[class\*="-empty"\] \.bubble-sub-button-icon,\s*\.bubble-sub-button\[class\*="area-dot-"\]\[class\*="-empty"\] ha-icon \{\s*display: none !important;\s*\}/,
+    );
+    assert.match(
+      styles,
+      /\.bubble-sub-button\.area-dot-media-empty \{[^}]*background: transparent !important;[^}]*box-shadow: inset 0 0 0 1\.5px rgb\(146, 107, 199\) !important;/,
+    );
     assert.equal(styles.includes("color: transparent"), false);
     const sectionIcons = DOT_SLOTS.map((id) => sectionIcon(id));
     assert.equal(DOT_SLOTS.includes("automations"), false);
@@ -890,14 +900,16 @@ describe("popup and button configs", () => {
     );
     assert.match(styles, /--bubble-border-radius:\s*var\(--ha-card-border-radius\)/);
     assert.match(styles, /--bubble-icon-border-radius:\s*50%/);
-    const emptyRule = styles.slice(styles.indexOf('[class*="-empty"]'));
-    assert.equal(emptyRule.includes("display: none"), false);
+    const emptyRuleMatch = styles.match(/\.bubble-sub-button\[class\*="area-dot-"\]\[class\*="-empty"\]\s*\{[^}]*\}/);
+    assert.ok(emptyRuleMatch);
+    assert.equal(emptyRuleMatch[0].includes("display: none"), false);
     assert.equal(styles.includes("background: rgb(255, 193, 7)"), false);
     assert.equal(String(active.styles).includes("background: rgb(255, 193, 7)"), true);
     assert.equal(styles.includes("box-shadow: inset 0 0 0 1.5px rgb(255, 193, 7)"), true);
 
     const emptyDot = offDots.find((dot) => String(dot.css_class).endsWith("-empty"));
     assert.ok(emptyDot);
+    assert.equal(emptyDot.show_icon, false);
     assert.deepEqual(emptyDot.tap_action, { action: "none" });
     assert.equal(JSON.stringify(emptyDot).includes("light.toggle"), false);
     assert.equal(JSON.stringify(emptyDot).includes("automation.toggle"), false);
@@ -2090,7 +2102,7 @@ describe("section rollups", () => {
     );
     const climate = cards.find((card) => card.entity === "sensor.temp");
     assert.equal(climate?.name, "Temperature");
-    assert.equal(climateSubtitle(sections.climate, states, "Man Cave"), "Temperature 21");
+    assert.equal(climateSubtitle(sections.climate, states, "Man Cave"), `${TEMPERATURE_ICON_MARK} 21`);
   });
 
   it("labels the satellite section Satellites and counts alarm or companion LED", () => {
@@ -3070,9 +3082,10 @@ describe("climate subtitle", () => {
         unit_of_measurement: "°C",
       }),
     };
-    assert.equal(climateSubtitle(sections.climate, states, room), "Temperature 21 °C");
+    assert.equal(climateSubtitle(sections.climate, states, room), `${TEMPERATURE_ICON_MARK} 21 °C`);
+    assert.deepEqual(climateSubtitleItems(sections.climate, states, room).map((item) => item.tooltip), ["Temperature: 21 °C"]);
     const config = button(sections, states);
-    assert.equal(config.state_content, '{{ "Temperature 21 °C" }}');
+    assert.equal(config.state_content, `{{ ${JSON.stringify(`${TEMPERATURE_ICON_MARK} 21 °C`)} }}`);
     assert.equal(config.button_type, "name");
     assert.equal(config.entity, undefined);
     assert.equal(config.show_state, undefined);
@@ -3094,7 +3107,7 @@ describe("climate subtitle", () => {
         },
         room,
       ),
-      "Humidity 40 %",
+      `${HUMIDITY_ICON_MARK} 40 %`,
     );
 
     const fixtureStates = {
@@ -3123,7 +3136,7 @@ describe("climate subtitle", () => {
     assert.deepEqual(classified.climate, ["sensor.office_humidity", "sensor.office_temperature"]);
     assert.equal(
       climateSubtitle(classified.climate, fixtureStates, room),
-      "Humidity 40 % · Temperature 21 °C",
+      `${HUMIDITY_ICON_MARK} 40 % · ${TEMPERATURE_ICON_MARK} 21 °C`,
     );
   });
 
@@ -3140,7 +3153,7 @@ describe("climate subtitle", () => {
         },
         room,
       ),
-      "Temperature unavailable",
+      `${TEMPERATURE_ICON_MARK} unavailable`,
     );
     assert.equal(
       climateSubtitle(
@@ -3154,19 +3167,16 @@ describe("climate subtitle", () => {
         },
         room,
       ),
-      "Temperature unknown",
+      `${TEMPERATURE_ICON_MARK} unknown`,
     );
   });
 
-  it("uses the value alone when the sensor has no friendly name", () => {
-    assert.equal(
-      climateSubtitle(
-        ["sensor.temp"],
-        { "sensor.temp": state("sensor.temp", "21", { device_class: "temperature", unit_of_measurement: "°C" }) },
-        room,
-      ),
-      "21 °C",
-    );
+  it("uses the value alone in the tooltip when the sensor has no friendly name", () => {
+    const states = {
+      "sensor.temp": state("sensor.temp", "21", { device_class: "temperature", unit_of_measurement: "°C" }),
+    };
+    assert.equal(climateSubtitle(["sensor.temp"], states, room), `${TEMPERATURE_ICON_MARK} 21 °C`);
+    assert.deepEqual(climateSubtitleItems(["sensor.temp"], states, room).map((item) => item.tooltip), ["21 °C"]);
   });
 
   it("skips a missing state object", () => {
@@ -3182,7 +3192,7 @@ describe("climate subtitle", () => {
         },
         room,
       ),
-      "Temperature 21 °C",
+      `${TEMPERATURE_ICON_MARK} 21 °C`,
     );
   });
 
@@ -3203,11 +3213,11 @@ describe("climate subtitle", () => {
       entity.entity_id === "sensor.temp" ? "" : `fmt ${entity.state}`;
     assert.equal(
       climateSubtitle(["sensor.humidity", "sensor.temp"], states, room, formatEntityState),
-      "Humidity fmt 40",
+      `${HUMIDITY_ICON_MARK} fmt 40`,
     );
     assert.equal(
       climateSubtitle(["sensor.temp"], states, room, (entity) => `fmt ${entity.state}`),
-      "Temperature fmt 21",
+      `${TEMPERATURE_ICON_MARK} fmt 21`,
     );
     const config = button({ ...emptySections(), climate: ["sensor.temp"] }, states, {
       formatEntityState: () => "",
@@ -3294,7 +3304,7 @@ describe("climate subtitle", () => {
       "humidifier.room",
       "water_heater.tank",
     ];
-    assert.equal(climateSubtitle(climate, states, room), "Humidity 40 % · Temperature 21 °C");
+    assert.equal(climateSubtitle(climate, states, room), `${HUMIDITY_ICON_MARK} 40 % · ${TEMPERATURE_ICON_MARK} 21 °C`);
     const config = button(
       {
         ...emptySections(),
@@ -3305,7 +3315,7 @@ describe("climate subtitle", () => {
       },
       states,
     );
-    assert.equal(config.state_content, '{{ "Humidity 40 % · Temperature 21 °C" }}');
+    assert.equal(config.state_content, `{{ ${JSON.stringify(`${HUMIDITY_ICON_MARK} 40 % · ${TEMPERATURE_ICON_MARK} 21 °C`)} }}`);
     for (const absent of ["Illuminance", "Air quality", "Thermostat", "Humidifier", "Water heater", "Unlocked", "Cleaning"]) {
       assert.equal(String(config.state_content).includes(absent), false, absent);
     }
@@ -3319,7 +3329,7 @@ describe("climate subtitle", () => {
       "office_of_drew",
     );
     for (const id of climate) assert.equal(classified.climate.includes(id), true, id);
-    assert.equal(climateSubtitle(classified.climate, states, room), "Humidity 40 % · Temperature 21 °C");
+    assert.equal(climateSubtitle(classified.climate, states, room), `${HUMIDITY_ICON_MARK} 40 % · ${TEMPERATURE_ICON_MARK} 21 °C`);
     assert.equal("state_content" in button({ ...emptySections(), climate: ["climate.office"] }, states), false);
     assert.equal("state_content" in button({ ...emptySections(), climate: ["sensor.lux"] }, states), false);
     assert.equal("state_content" in button({ ...emptySections(), climate: ["humidifier.room"] }, states), false);
@@ -3330,18 +3340,22 @@ describe("climate subtitle", () => {
     const states = {
       "sensor.east": state("sensor.east", "18", {
         device_class: "temperature",
-        friendly_name: "Man Cave Temperature",
+        friendly_name: "Man Cave East Temperature",
         unit_of_measurement: "°C",
       }),
       "sensor.west": state("sensor.west", "21", {
         device_class: "temperature",
-        friendly_name: "Man Cave Temperature",
+        friendly_name: "Man Cave West Temperature",
         unit_of_measurement: "°C",
       }),
     };
     assert.equal(
       climateSubtitle(["sensor.west", "sensor.east"], states, room),
-      "Temperature 21 °C · Temperature 18 °C",
+      `${TEMPERATURE_ICON_MARK} 21 °C · ${TEMPERATURE_ICON_MARK} 18 °C`,
+    );
+    assert.deepEqual(
+      climateSubtitleItems(["sensor.west", "sensor.east"], states, room).map((item) => item.tooltip),
+      ["West Temperature: 21 °C", "East Temperature: 18 °C"],
     );
   });
 
@@ -3350,12 +3364,16 @@ describe("climate subtitle", () => {
       "sensor.temp": state("sensor.temp", "21", {
         device_class: "temperature",
         friendly_name: 'Man Cave Temp "C" \\',
-        unit_of_measurement: "°C",
+        unit_of_measurement: '°"C" \\',
       }),
     };
-    assert.equal(climateSubtitle(["sensor.temp"], states, room), 'Temp "C" \\ 21 °C');
+    assert.equal(climateSubtitle(["sensor.temp"], states, room), `${TEMPERATURE_ICON_MARK} 21 °"C" \\`);
     const config = button({ ...emptySections(), climate: ["sensor.temp"] }, states);
-    assert.equal(config.state_content, '{{ "Temp \\"C\\" \\\\ 21 °C" }}');
+    assert.equal(config.state_content, `{{ "${TEMPERATURE_ICON_MARK} 21 °\\"C\\" \\\\" }}`);
+    assert.deepEqual(
+      climateSubtitleItems(["sensor.temp"], states, room).map((item) => item.tooltip),
+      ['Temp "C" \\: 21 °"C" \\'],
+    );
   });
 
   it("drops climate, occupancy, buttons, scenes, scripts, helpers, and automations from collapsed dots", () => {
@@ -3444,7 +3462,17 @@ describe("climate subtitle", () => {
     assert.equal(String(automationStateText(rollup)).includes("+0"), false);
     assert.equal(
       config.state_content,
-      `{{ ${JSON.stringify(`Humidity 40 % · Temperature 21 °C · ${automationStateText(rollup)}`)} }}`,
+      `{{ ${JSON.stringify(`${HUMIDITY_ICON_MARK} 40 % · ${TEMPERATURE_ICON_MARK} 21 °C · ${automationStateText(rollup)}`)} }}`,
+    );
+    assert.deepEqual(
+      buildSubtitleTooltips({
+        areaId: "office_of_drew",
+        name: room,
+        icon: "mdi:office-building",
+        sections,
+        states,
+      }),
+      ["Humidity: 40 %", "Temperature: 21 °C", "Automations 2/3 on, 0 disabled"],
     );
   });
 
@@ -3505,7 +3533,7 @@ describe("climate subtitle", () => {
     assert.ok(climateHelpers);
     assert.equal(
       withClimate.state_content,
-      `{{ ${JSON.stringify(`Temperature 21 °C · ${helperStateText(climateHelpers)}`)} }}`,
+      `{{ ${JSON.stringify(`${TEMPERATURE_ICON_MARK} 21 °C · ${helperStateText(climateHelpers)}`)} }}`,
     );
 
     const both = button(
@@ -3548,7 +3576,7 @@ describe("climate subtitle", () => {
     assert.ok(disabledRollup);
     assert.equal(
       withDisabled.state_content,
-      `{{ ${JSON.stringify(`Temperature 21 °C · ${helperStateText(sectionRollups({ ...emptySections(), helpers: ["input_boolean.guest"] }, states)[0]!)}, ${automationStateText(disabledRollup)}`)} }}`,
+      `{{ ${JSON.stringify(`${TEMPERATURE_ICON_MARK} 21 °C · ${helperStateText(sectionRollups({ ...emptySections(), helpers: ["input_boolean.guest"] }, states)[0]!)}, ${automationStateText(disabledRollup)}`)} }}`,
     );
     assert.equal(withDisabled.scrolling_effect, false);
     assert.equal(both.scrolling_effect, false);
@@ -3581,7 +3609,7 @@ describe("climate subtitle", () => {
     assert.ok(kept);
     assert.equal(
       hiddenButton.state_content,
-      `{{ ${JSON.stringify(`Temperature 21 °C · ${automationStateText(kept)}`)} }}`,
+      `{{ ${JSON.stringify(`${TEMPERATURE_ICON_MARK} 21 °C · ${automationStateText(kept)}`)} }}`,
     );
     const titles = buildPopupCards(hidden, states, room)
       .filter((card) => card.title)
@@ -3616,7 +3644,7 @@ describe("climate subtitle", () => {
       states,
       dotSlots: collapsedDotSlots(hide),
     });
-    assert.equal(config.state_content, '{{ "Temperature 21 °C" }}');
+    assert.equal(config.state_content, `{{ ${JSON.stringify(`${TEMPERATURE_ICON_MARK} 21 °C`)} }}`);
     const titles = buildPopupCards(visible, states, room)
       .filter((card) => card.title)
       .map((card) => card.title);
@@ -3695,6 +3723,14 @@ describe("climate subtitle", () => {
     assert.equal(helpers.kids.find((node) => node.tag === "ha-icon")?.attrs.icon, "mdi:cog");
     assert.equal(placeAutomationSubtitle(helpers as unknown as HTMLElement), false);
 
+    const climate = placeHost(`${TEMPERATURE_ICON_MARK} 72 °F · ${HUMIDITY_ICON_MARK} 44 %`);
+    assert.equal(placeAutomationSubtitle(climate as unknown as HTMLElement), true);
+    assert.deepEqual(
+      climate.kids.filter((node) => node.tag === "ha-icon").map((node) => node.attrs.icon),
+      ["mdi:thermometer", "mdi:water-percent"],
+    );
+    assert.equal(placeAutomationSubtitle(climate as unknown as HTMLElement), false);
+
     const words = placeHost("Temperature 21 °C");
     assert.equal(placeAutomationSubtitle(words as unknown as HTMLElement), false);
     assert.equal(words.replacements, 0);
@@ -3750,6 +3786,8 @@ describe("floor dot rollup", () => {
     assert.equal(dots[0]?.background, "rgb(255, 193, 7)");
     assert.equal(dots[0]?.ring, null);
     assert.equal(dots[2]?.icon, "mdi:play-circle");
+    assert.equal(dots[2]?.background, "transparent");
+    assert.equal(dots[2]?.ring, "rgb(146, 107, 199)");
   });
 
   it("keeps a hollow dot when the section is present and nothing is active", () => {
@@ -3909,9 +3947,13 @@ describe("cameras", () => {
       sections: emptySections(),
       dotSlots: slots,
     });
-    const absentDots = absent.sub_button as Array<{ css_class: string }>;
+    const absentDots = absent.sub_button as Array<{ css_class: string; show_icon?: boolean }>;
     assert.equal(absentDots[slots.indexOf("cameras")]?.css_class, "area-dot-cameras-empty");
-    assert.match(String(absent.styles), /visibility: hidden !important/);
+    assert.equal(absentDots[slots.indexOf("cameras")]?.show_icon, false);
+    assert.match(
+      String(absent.styles),
+      /\.bubble-sub-button\.area-dot-cameras-empty \{[^}]*box-shadow: inset 0 0 0 1\.5px rgb\(244, 67, 54\) !important/,
+    );
   });
 
   it("omits the cameras slot and popup section when cameras is hidden", () => {

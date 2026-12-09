@@ -258,6 +258,50 @@ export function adaptiveLightingManualTooltip(
   return `Manual control:\n${names.join("\n")}`;
 }
 
+const ADAPTIVE_SWITCH_SUFFIXES = ["_sleep_mode", "_adapt_color", "_adapt_brightness"] as const;
+
+/** Main Adaptive Lighting switch, not a Color / Brightness / Sleep companion. */
+export function isAdaptiveLightingMainSwitch(entityId: string): boolean {
+  if (!entityId.startsWith("switch.adaptive_lighting_")) return false;
+  return !ADAPTIVE_SWITCH_SUFFIXES.some((suffix) => entityId.endsWith(suffix));
+}
+
+function stringList(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string" && item.length > 0);
+  if (typeof value === "string" && value.length > 0) return [value];
+  return [];
+}
+
+export interface AdaptiveLightingManualHold {
+  switchId: string;
+  /** Light ids on this switch that should be released, including the row's own id. */
+  lights: string[];
+}
+
+/**
+ * Switches that currently hold this light (or a member of this light group) in manual control.
+ * A light is out of sync when it appears in `manual_control`, `manual_control_brightness`, or `manual_control_color`.
+ */
+export function manualHoldsForLight(
+  lightId: string,
+  states: Record<string, EntityState | undefined>,
+): AdaptiveLightingManualHold[] {
+  const members = stringList(states[lightId]?.attributes?.entity_id);
+  const targets = new Set([lightId, ...members]);
+  const holds: AdaptiveLightingManualHold[] = [];
+  for (const [switchId, state] of Object.entries(states)) {
+    if (!state || !isAdaptiveLightingMainSwitch(switchId)) continue;
+    const listed = new Set([
+      ...stringList(state.attributes?.manual_control),
+      ...stringList(state.attributes?.manual_control_brightness),
+      ...stringList(state.attributes?.manual_control_color),
+    ]);
+    const lights = [...targets].filter((id) => listed.has(id));
+    if (lights.length > 0) holds.push({ switchId, lights });
+  }
+  return holds;
+}
+
 interface AdaptiveLightingConfig {
   entity?: string;
   group?: AdaptiveLightingGroup;

@@ -10,6 +10,8 @@ import {
   adaptiveLightingSettings,
   adaptiveLightingTitle,
   buildChangeSettingsPayload,
+  isAdaptiveLightingMainSwitch,
+  manualHoldsForLight,
   clampTickPercent,
   DEFAULT_MAX_BRIGHTNESS,
   DEFAULT_MAX_KELVIN,
@@ -141,6 +143,39 @@ describe("adaptive lighting helpers", () => {
       }),
       "Manual control:\nDesk Lamp",
     );
+  });
+
+  it("finds manual holds on a light and on a group member, ignoring companion switches", () => {
+    assert.equal(isAdaptiveLightingMainSwitch("switch.adaptive_lighting_overheads"), true);
+    assert.equal(isAdaptiveLightingMainSwitch("switch.adaptive_lighting_overheads_adapt_color"), false);
+    const states = {
+      "light.desk": state("light.desk", "on"),
+      "light.group": state("light.group", "on", { entity_id: ["light.desk", "light.other"] }),
+      "switch.adaptive_lighting_overheads": state("switch.adaptive_lighting_overheads", "on", {
+        manual_control: ["light.desk"],
+        manual_control_brightness: [],
+        manual_control_color: [],
+      }),
+      "switch.adaptive_lighting_overheads_adapt_color": state(
+        "switch.adaptive_lighting_overheads_adapt_color",
+        "on",
+        { manual_control: ["light.desk"] },
+      ),
+      "switch.adaptive_lighting_lamps": state("switch.adaptive_lighting_lamps", "on", {
+        manual_control_color: ["light.other"],
+      }),
+    };
+    assert.deepEqual(manualHoldsForLight("light.desk", states), [
+      { switchId: "switch.adaptive_lighting_overheads", lights: ["light.desk"] },
+    ]);
+    const groupHolds = manualHoldsForLight("light.group", states);
+    assert.equal(groupHolds.length, 2);
+    assert.deepEqual(groupHolds[0], {
+      switchId: "switch.adaptive_lighting_overheads",
+      lights: ["light.desk"],
+    });
+    assert.deepEqual(groupHolds[1]?.lights, ["light.other"]);
+    assert.deepEqual(manualHoldsForLight("light.free", states), []);
   });
 
   it("parses settings, normalizes bounds, and builds change_switch_settings payload", () => {
@@ -292,5 +327,24 @@ describe("adaptive lighting classification", () => {
     assert.equal(cards[lightsTitle + 1]?.entity, "light.desk");
     assert.equal(cards[lightsTitle + 2]?.type, "custom:area-card-adaptive-lighting");
     assert.equal(cards[lightsTitle + 2]?.entity, "switch.adaptive_lighting_overheads");
+  });
+
+  it("wraps a manually overridden light so the row can show the release control", () => {
+    const sections = {
+      ...emptySections(),
+      lights: ["light.desk", "light.free"],
+    };
+    const cards = buildPopupCards(sections, {
+      "light.desk": state("light.desk", "on", { friendly_name: "Desk", supported_color_modes: ["color_temp"] }),
+      "light.free": state("light.free", "on", { friendly_name: "Free", supported_color_modes: ["color_temp"] }),
+      "switch.adaptive_lighting_overheads": state("switch.adaptive_lighting_overheads", "on", {
+        manual_control: ["light.desk"],
+      }),
+    });
+    const desk = cards.find((card) => card.manual_control === true);
+    const free = cards.find((card) => card.entity === "light.free");
+    assert.equal(desk?.type, "custom:area-card-light-row");
+    assert.equal((desk?.card as { entity?: string } | undefined)?.entity, "light.desk");
+    assert.equal(free?.type, "custom:area-card-mushroom-light-card");
   });
 });

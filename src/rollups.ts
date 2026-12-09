@@ -401,6 +401,7 @@ export function withoutSections(sections: AreaSections, hide: readonly RollupId[
       case "alarms":
         dropDeviceSensors(result.alarms);
         result.alarms = [];
+        result.alarmoPanels = undefined;
         result.alarmPanelTroubles = undefined;
         result.alarmSystems = undefined;
         result.alarmKeypads = undefined;
@@ -469,7 +470,7 @@ export function floorDotRow(
         label: null,
         background: "transparent",
         color: "transparent",
-        ring: null,
+        ring: sectionColor(id),
       };
     }
     const on = rollup.active > 0;
@@ -500,14 +501,20 @@ const COLLAPSED_BUTTON_THEME_STYLES = [
   "}",
 ].join("\n");
 
-export const DOT_PX = 22;
-export const DOT_ICON_PX = 14;
-export const DOT_GAP_PX = 8;
+export const DOT_PX = 15;
+export const DOT_ICON_PX = 10;
+export const DOT_GAP_PX = 6;
 /** Floor header collapse control. Area dots inside a floor shift left by this width. */
 export const FLOOR_CHEVRON_PX = 36;
 
-export function rollupDotStyles(rollups: SectionRollup[]): string {
+export function rollupDotStyles(
+  rollups: SectionRollup[],
+  slots: readonly RollupId[] = ROLLUP_ORDER,
+): string {
   const shape = [
+    ".bubble-sub-button-container {",
+    `  gap: ${DOT_GAP_PX}px !important;`,
+    "}",
     '.bubble-sub-button[class*="area-dot-"].hidden,',
     '.bubble-sub-button[class*="area-dot-"] {',
     "  display: flex !important;",
@@ -538,13 +545,21 @@ export function rollupDotStyles(rollups: SectionRollup[]): string {
   ];
   const empty = [
     '.bubble-sub-button[class*="area-dot-"][class*="-empty"] {',
-    "  opacity: 0 !important;",
-    "  visibility: hidden !important;",
     "  pointer-events: none !important;",
     "  background: transparent !important;",
-    "  box-shadow: none !important;",
+    "}",
+    '.bubble-sub-button[class*="area-dot-"][class*="-empty"] .bubble-sub-button-icon,',
+    '.bubble-sub-button[class*="area-dot-"][class*="-empty"] ha-icon {',
+    "  display: none !important;",
     "}",
   ];
+  const presentIds = new Set(rollups.map((rollup) => rollup.id));
+  const emptyColors = slots
+    .filter((id) => !presentIds.has(id))
+    .map((id) => {
+      const cls = `.bubble-sub-button.${emptyRollupDotClass(id)}`;
+      return `${cls} { background: transparent !important; box-shadow: inset 0 0 0 1.5px ${META[id].color} !important; }`;
+    });
   const colors = rollups.map((rollup) => {
     const cls = `.bubble-sub-button.${rollupDotClass(rollup)}`;
     if (rollup.active > 0) {
@@ -552,7 +567,7 @@ export function rollupDotStyles(rollups: SectionRollup[]): string {
     }
     return `${cls} { background: transparent !important; box-shadow: inset 0 0 0 1.5px ${rollup.color} !important; color: ${rollup.color} !important; }`;
   });
-  return [COLLAPSED_BUTTON_THEME_STYLES, ...shape, ...empty, ...colors].join("\n");
+  return [COLLAPSED_BUTTON_THEME_STYLES, ...shape, ...empty, ...emptyColors, ...colors].join("\n");
 }
 
 function isOnOffEntity(entityId: string): boolean {
