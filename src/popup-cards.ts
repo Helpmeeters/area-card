@@ -1,6 +1,7 @@
 import { adaptiveLightingCardConfig, manualHoldsForLight } from "./adaptive-lighting";
 import { alarmPanelCardConfig } from "./alarm-panel-card";
 import { alarmoCardType } from "./alarmo-card";
+import { bermudaMusicCardType } from "./bermuda-music-card";
 import { formatBermudaDistance, type BermudaLocatedEntity } from "./bermuda";
 import { CAMERA_ROW_TAG } from "./camera-detections";
 import { formatDeviceSensors, sensorLabel } from "./device-row";
@@ -310,25 +311,30 @@ function sectionBody(
       }
       return cards;
     }
-    case "media":
-      return sections.mediaPlayers.map((entity) =>
-        withDeviceSensors(
-          named(
-            {
-              type: "media-control",
-              entity,
-              grid_options: FULL,
-            },
-            entity,
-            states,
-            roomName,
-          ),
-          sections.deviceSensors?.[entity],
-          states,
-          roomName,
-          entity,
-        ),
-      );
+    case "media": {
+      const bermudaMusicType = bermudaMusicCardType();
+      const bermudaMusicSet = bermudaMusicType ? new Set(sections.bermudaMusicPlayers ?? []) : new Set<string>();
+      return sections.mediaPlayers.map((entity) => {
+        const card =
+          bermudaMusicType && bermudaMusicSet.has(entity)
+            ? {
+                type: bermudaMusicType,
+                entity,
+                grid_options: FULL,
+              }
+            : named(
+                {
+                  type: "media-control",
+                  entity,
+                  grid_options: FULL,
+                },
+                entity,
+                states,
+                roomName,
+              );
+        return withDeviceSensors(card, sections.deviceSensors?.[entity], states, roomName, entity);
+      });
+    }
     case "cameras":
       return sections.cameras.map((entity) =>
         withDeviceSensors(

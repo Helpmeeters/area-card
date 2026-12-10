@@ -50,6 +50,7 @@ import {
 } from "./frigate-identity";
 import { syncCardThemeFallback } from "./theme";
 import { ALARMO_CARD_TAG, alarmoCardType } from "./alarmo-card";
+import { BERMUDA_MUSIC_CARD_TAG, bermudaMusicCardType } from "./bermuda-music-card";
 import { bindMediaControlClicks } from "./media-control-click";
 import "./floor-card";
 import "./floors-card";
@@ -466,6 +467,7 @@ class AreaCard extends HTMLElement {
   private pendingEntityOrder = new Map<string, { order: AreaEntityOrder; seq: number }>();
   private pendingOrderSeq = 0;
   private watchingAlarmoCard = false;
+  private watchingBermudaMusicCard = false;
   private readonly onResize = () => {
     const width = window.innerWidth;
     if (width === this.lastViewport) return;
@@ -790,6 +792,18 @@ class AreaCard extends HTMLElement {
     ) {
       this.watchingAlarmoCard = true;
       void customElements.whenDefined(ALARMO_CARD_TAG).then(() => {
+        if (this.isConnected) this.schedule();
+      });
+    }
+    if (
+      !this.watchingBermudaMusicCard &&
+      (visibleSections.bermudaMusicPlayers?.length ?? 0) > 0 &&
+      !bermudaMusicCardType() &&
+      typeof customElements !== "undefined" &&
+      typeof customElements.whenDefined === "function"
+    ) {
+      this.watchingBermudaMusicCard = true;
+      void customElements.whenDefined(BERMUDA_MUSIC_CARD_TAG).then(() => {
         if (this.isConnected) this.schedule();
       });
     }

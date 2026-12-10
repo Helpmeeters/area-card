@@ -380,7 +380,11 @@ export function withoutSections(sections: AreaSections, hide: readonly RollupId[
         result.lightLeds = {};
         result.adaptiveLighting = undefined;
         break;
-      case "media": dropDeviceSensors(result.mediaPlayers); result.mediaPlayers = []; break;
+      case "media":
+        dropDeviceSensors(result.mediaPlayers);
+        result.mediaPlayers = [];
+        result.bermudaMusicPlayers = undefined;
+        break;
       case "cameras": dropDeviceSensors(result.cameras); result.cameras = []; result.cameraDetections = undefined; break;
       case "switches": dropDeviceSensors(result.switches); result.switches = []; break;
       case "occupancy":

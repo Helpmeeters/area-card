@@ -152,6 +152,8 @@ export interface AreaSections {
   lights: string[];
   lightLeds: Record<string, string>;
   mediaPlayers: string[];
+  /** `media_player` entity ids backed by the Helpmeet: Bermuda Music integration. */
+  bermudaMusicPlayers?: string[];
   /** Satellite-paired media players covered by Kiosk Satellite Card (omitted from `mediaPlayers`). */
   satelliteMediaPlayers?: string[];
   cameras: string[];
@@ -340,6 +342,7 @@ export function classifyArea(
   const pressureByDevice = new Map<string, string>();
   const atmosphericByDevice = new Map<string, string>();
   const alarmoPanels: string[] = [];
+  const bermudaMusicPlayers: string[] = [];
   for (const entry of entries) {
     if (!entry.device_id) continue;
     const pressureClass = deviceClass(entry, states[entry.entity_id]);
@@ -482,6 +485,9 @@ export function classifyArea(
     if (domain === "media_player") {
       if (suppressed) continue;
       sections.mediaPlayers.push(id);
+      if (isBermudaMusicEntity(entry, device, state)) {
+        bermudaMusicPlayers.push(id);
+      }
       continue;
     }
 
@@ -548,6 +554,7 @@ export function classifyArea(
   sections.climate = sortIds(sections.climate, states);
   sections.lights = sortIds(sections.lights, states);
   sections.mediaPlayers = sortIds(sections.mediaPlayers, states);
+  if (bermudaMusicPlayers.length > 0) sections.bermudaMusicPlayers = sortIds(bermudaMusicPlayers, states);
   sections.cameras = sortIds(sections.cameras, states);
   sections.switches = sortIds(sections.switches, states);
   sections.openings = sortIds(sections.openings, states);
@@ -650,6 +657,7 @@ export function membershipKey(areaId: string, name: string, icon: string, sectio
     leds,
     adaptiveLighting,
     sections.mediaPlayers.join(","),
+    (sections.bermudaMusicPlayers ?? []).join(","),
     sections.cameras.join(","),
     camDetections,
     sections.switches.join(","),
@@ -1578,6 +1586,17 @@ function isAlarmoEntity(
 ): boolean {
   if (entry?.platform?.toLowerCase() === "alarmo") return true;
   if (device?.model?.toLowerCase() === "alarmo") return true;
+  return false;
+}
+
+function isBermudaMusicEntity(
+  entry: RegistryEntry | undefined,
+  device: DeviceEntry | undefined,
+  state: EntityState | undefined,
+): boolean {
+  if (entry?.platform?.toLowerCase() === "bermuda_music") return true;
+  if (device?.model?.toLowerCase() === "bermuda music") return true;
+  if (Array.isArray(state?.attributes?.room_allocations)) return true;
   return false;
 }
 
