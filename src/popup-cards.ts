@@ -198,6 +198,40 @@ export function buildPopupCards(
   return cards;
 }
 
+/**
+ * Entity rows for one section inside an already-built popup card list.
+ * Skips that section's own heading and stops at the next section heading.
+ * Group subheadings and every entity row stay, whether or not the entity is pinned.
+ */
+export function sectionCardsFromPopup(
+  cards: readonly Record<string, unknown>[],
+  section: RollupId,
+): Record<string, unknown>[] {
+  for (const card of cards) {
+    if (card.type === SECTION_CARD_TYPE && card.section === section && Array.isArray(card.cards)) {
+      return card.cards.filter(
+        (inner): inner is Record<string, unknown> =>
+          Boolean(inner) && typeof inner === "object" && !Array.isArray(inner),
+      );
+    }
+  }
+  const result: Record<string, unknown>[] = [];
+  let active = false;
+  for (const card of cards) {
+    if (isTopSectionTitle(card)) {
+      if (active) break;
+      if (card.section === section) active = true;
+      continue;
+    }
+    if (active) result.push(card);
+  }
+  return result;
+}
+
+function isTopSectionTitle(card: Record<string, unknown>): boolean {
+  return card.type === SECTION_TITLE && card.variant !== "group" && typeof card.section === "string";
+}
+
 /** Heading and rows for one popup section. Empty when that section has nothing to show. */
 export function sectionPopupCards(
   id: RollupId,

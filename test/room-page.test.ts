@@ -15,6 +15,7 @@ import {
   flattenPopupCards,
   POPUP_SECTION_ORDER,
   sectionCardColumns,
+  sectionCardsFromPopup,
 } from "../src/popup-cards";
 import {
   packCardsIntoColumns,
@@ -765,5 +766,67 @@ describe("room page DOM integrations inside section cards", () => {
     });
     assert.equal(created.every((c) => c.destroyed), true);
     assert.equal(lights.rowCells[0].dataset.editDraggable, undefined);
+  });
+});
+
+describe("sectionCardsFromPopup", () => {
+  it("returns every entity in a room-page section card, including ones that are not pinned", () => {
+    const cards = [
+      {
+        type: "custom:area-card-section-card",
+        section: "lights",
+        title: "Lights",
+        cards: [
+          { type: "tile", entity: "light.pinned" },
+          { type: "tile", entity: "light.loose" },
+        ],
+      },
+      {
+        type: "custom:area-card-section-card",
+        section: "sensors",
+        title: "Other Sensors",
+        cards: [
+          { type: "custom:area-card-section-title", title: "Desk", variant: "group" },
+          { type: "tile", entity: "sensor.desk" },
+        ],
+      },
+    ];
+    assert.deepEqual(
+      sectionCardsFromPopup(cards, "lights").map((card) => card.entity),
+      ["light.pinned", "light.loose"],
+    );
+    const sensors = sectionCardsFromPopup(cards, "sensors");
+    assert.equal(sensors[0]?.title, "Desk");
+    assert.equal(sensors[1]?.entity, "sensor.desk");
+    assert.deepEqual(
+      selectPinnedCards(flattenPopupCards(cards), ["light.pinned"]).map((card) => card.entity),
+      ["light.pinned"],
+    );
+  });
+
+  it("returns every entity in a flat section, including ones that are not pinned", () => {
+    const cards = [
+      { type: "custom:area-card-section-title", section: "lights", title: "Lights", icon: "mdi:lightbulb" },
+      { type: "tile", entity: "light.pinned" },
+      { type: "tile", entity: "light.loose" },
+      { type: "custom:area-card-section-title", section: "sensors", title: "Other Sensors" },
+      { type: "custom:area-card-section-title", title: "Desk", variant: "group" },
+      { type: "tile", entity: "sensor.desk" },
+      { type: "custom:area-card-section-title", section: "locks", title: "Locks" },
+      { type: "tile", entity: "lock.front" },
+    ];
+    const lights = sectionCardsFromPopup(cards, "lights");
+    assert.deepEqual(
+      lights.map((card) => card.entity),
+      ["light.pinned", "light.loose"],
+    );
+    const sensors = sectionCardsFromPopup(cards, "sensors");
+    assert.equal(sensors[0]?.title, "Desk");
+    assert.equal(sensors[1]?.entity, "sensor.desk");
+    assert.equal(sensors.some((card) => card.entity === "lock.front"), false);
+    assert.deepEqual(
+      selectPinnedCards(cards, ["light.pinned"]).map((card) => card.entity),
+      ["light.pinned"],
+    );
   });
 });

@@ -37,6 +37,25 @@ export function floorRuntimeConfig(
 export const FLOOR_EXPANDED_KEY_PREFIX = "area-card-floor-expanded:";
 export const FLOOR_COLLAPSED_AREAS_KEY_PREFIX = "area-card-floor-collapsed-areas:";
 export const FLOOR_SORT_BY_PRESENCE_KEY_PREFIX = "area-card-floor-sort-presence:";
+export const FLOOR_CONTENT_KEY_PREFIX = "area-card-floor-content:";
+
+/** Sections that have a floor-header dot and can replace pinned rows. */
+export const FLOOR_CONTENT_SECTIONS = [
+  "lights",
+  "media",
+  "cameras",
+  "switches",
+  "openings",
+  "satellites",
+  "sensors",
+  "locks",
+  "alarms",
+  "vacuums",
+] as const;
+
+export type FloorContentSection = (typeof FLOOR_CONTENT_SECTIONS)[number];
+/** `pinned` shows each area's pinned entities. A section shows every entity of that type. */
+export type FloorContent = "pinned" | FloorContentSection;
 
 export function floorExpandedKey(floorId: string, instanceId?: string): string {
   return `${FLOOR_EXPANDED_KEY_PREFIX}${scopedStateId(floorId, instanceId)}`;
@@ -48,6 +67,29 @@ export function floorCollapsedAreasKey(floorId: string, instanceId?: string): st
 
 export function floorSortByPresenceKey(floorId: string, instanceId?: string): string {
   return `${FLOOR_SORT_BY_PRESENCE_KEY_PREFIX}${scopedStateId(floorId, instanceId)}`;
+}
+
+export function floorContentKey(floorId: string, instanceId?: string): string {
+  return `${FLOOR_CONTENT_KEY_PREFIX}${scopedStateId(floorId, instanceId)}`;
+}
+
+const FLOOR_CONTENT_SECTION_SET = new Set<string>(FLOOR_CONTENT_SECTIONS);
+
+/** Missing or unrecognized values keep the default, which is pinned entities. */
+export function parseFloorContent(value: unknown): FloorContent {
+  if (typeof value === "string" && FLOOR_CONTENT_SECTION_SET.has(value)) {
+    return value as FloorContentSection;
+  }
+  return "pinned";
+}
+
+/**
+ * The pin, or the section that is already selected, returns to pinned entities.
+ * Any other section becomes the selection.
+ */
+export function nextFloorContent(current: FloorContent, clicked: FloorContent): FloorContent {
+  if (clicked === "pinned" || clicked === current) return "pinned";
+  return clicked;
 }
 
 export function parseFloorCollapsedAreas(value: unknown, fallback = 0): number {

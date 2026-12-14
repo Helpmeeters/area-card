@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   floorCollapsedAreasKey,
+  floorContentKey,
   floorExpandedKey,
   floorSortByPresenceKey,
 } from "../src/floor-state";
@@ -15,6 +16,7 @@ import {
   cachedBatteryMode,
   cachedEntityOrder,
   cachedFloorCollapsedAreas,
+  cachedFloorContent,
   cachedFloorExpanded,
   cachedFloorSortByPresence,
   cachedGroupIgnores,
@@ -33,6 +35,7 @@ import {
   saveAreaPins,
   saveBatteryMode,
   saveFloorCollapsedAreas,
+  saveFloorContent,
   saveFloorExpanded,
   saveFloorSortByPresence,
   saveThermostatCard,
@@ -566,6 +569,31 @@ describe("frontend user data", { concurrency: 1 }, () => {
     await saveFloorSortByPresence(harness.hass, "up", false);
     assert.equal(cachedFloorCollapsedAreas("up"), 3);
     assert.equal(cachedFloorSortByPresence("up"), false);
+  });
+
+  it("caches and saves the floor content selection separately from expanded", async () => {
+    const harness = createHarness();
+    const pending = ensureUserData(harness.hass);
+    harness.emit({
+      [floorContentKey("down")]: "lights",
+      [floorExpandedKey("down")]: false,
+      [floorContentKey("up")]: "not-a-section",
+    });
+    await pending;
+
+    assert.equal(cachedFloorContent("down"), "lights");
+    assert.equal(cachedFloorExpanded("down"), false);
+    assert.equal(cachedFloorContent("up"), "pinned");
+    assert.equal(cachedFloorContent("attic"), "pinned");
+
+    await saveFloorContent(harness.hass, "down", "locks");
+    assert.equal(cachedFloorContent("down"), "locks");
+    const saved = harness.calls.find((call) => call.key === floorContentKey("down"));
+    assert.equal(saved?.value, "locks");
+
+    await saveFloorContent(harness.hass, "down", "pinned");
+    assert.equal(cachedFloorContent("down"), "pinned");
+    assert.equal(cachedFloorExpanded("down"), false);
   });
 
   it("preserves solo flags on pins across saveAreaPins and subscription updates", async () => {

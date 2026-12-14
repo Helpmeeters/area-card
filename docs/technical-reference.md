@@ -218,14 +218,15 @@ For admin users in non-demo mode (and while the room page is not in edit mode), 
 
 ### Floor Card (`custom:floor-card`)
 
-- Collapsible floor header with floor name, floor registry icon (omitted if none), **presence pill** (rolled up across the floor's occupancy sensors, with an `Occupancy X/Y On` tooltip), **median climate** (median temperature and humidity across the floor's areas), rule, row of dots, and collapse control.
-- Clicking the header collapses or expands the card. Open/closed state is stored per Home Assistant user across browsers (defaults to expanded).
+- Collapsible floor header in two rows. The title row has the floor name, floor registry icon (omitted if none), a flexible rule, a **pin**, the entity-type dots, and the collapse control. The second row, aligned under the name, has the **presence pill** (rolled up across the floor's occupancy sensors, with an `Occupancy X/Y On` tooltip), **median climate** (median temperature and humidity across the floor's areas), and the floor options menu, so the dot battery keeps every slot.
+- Clicking the header collapses or expands the card. Open/closed state is stored per Home Assistant user across browsers (defaults to expanded). The pin and the dots do not collapse the floor.
 - When expanded, shows one Area Card per area assigned to the floor (including unavailable areas).
 - **Floor options menu** (in the floor header, synced per Home Assistant user across browsers):
   - **Areas when collapsed**: `−` / `+` stepper (default `0`) to keep the top `N` areas (using the active sort order) visible beneath the collapsed header.
   - **Sort by presence**: toggle (default `On`) to order areas by current occupancy first, then most recent presence/last-seen, falling back to alphabetical order (`Off` sorts alphabetically). Areas without occupancy sensors use their lights as a secondary indicator (lights currently on, then when lights were most recently on).
 - Header dots sit left of the collapse control and use the same slots as Area Cards (no `climate`, `occupancy`, `buttons`, `scenes`, `scripts`, `helpers`, or `automations` column). A dot is filled if any area on the floor has that section active, hollow if present anywhere on the floor, and invisible otherwise. Tooltips show aggregated counts (e.g., `Lights 3/12 On`).
-- Area cards on the floor shift their dots left by the width of the collapse control so columns align. On narrow headers, the floor name stays whole and dots leave from the left so remaining columns still align.
+- A **pin** sits at the left of that dot battery and is the default selection. While it is selected, each area card shows its pinned entities. Clicking another dot switches every area card on the floor to all entities of that type (the same rows as that section of the room page, including entities that are not pinned). Clicking the selected dot again, or the pin, returns to pinned entities. The selection is stored per floor card instance for the Home Assistant user across browsers.
+- Area cards on the floor shift their dots left by the width of the collapse control so columns align. On narrow headers, the floor name ellipsizes so every dot slot stays on the title row.
 - **Floor-wide section hiding**: sections absent on every area of the floor are hidden across all area cards on that floor so dot rows stay compact and aligned. Sections present on even one area stay visible on every area card of that floor. Creatable sections (`scenes`, `scripts`, `helpers`, `automations`) are not floor-hidden — they stay available for section create actions (heading `+` / bottom Add chips) even when every area on the floor currently has none.
 
 ### Floors Card (`custom:floors-card`)
@@ -239,7 +240,7 @@ For admin users in non-demo mode (and while the room page is not in edit mode), 
 All per-user persisted settings live in Home Assistant frontend user data (`.storage/frontend.user_data_<user_id>`) and are scoped to each card instance via `@<instance_id>`:
 
 - Area Card keys: `area-card-pinned:<area_id>@<instance_id>`, `area-card-background:<area_id>@<instance_id>`, `area-card-battery:<area_id>@<instance_id>`, `area-card-order:<area_id>@<instance_id>`, `area-card-group-ignore:<area_id>@<instance_id>`, and `area-card-thermostat-card:<area_id>@<instance_id>`.
-- Floor Card keys: `area-card-floor-expanded:<floor_id>@<instance_id>`, `area-card-floor-collapsed-areas:<floor_id>@<instance_id>`, and `area-card-floor-sort-presence:<floor_id>@<instance_id>`.
+- Floor Card keys: `area-card-floor-expanded:<floor_id>@<instance_id>`, `area-card-floor-collapsed-areas:<floor_id>@<instance_id>`, `area-card-floor-sort-presence:<floor_id>@<instance_id>`, and `area-card-floor-content:<floor_id>@<instance_id>` (`pinned`, or a dotted section id such as `lights`).
 
 Instance scope resolution:
 

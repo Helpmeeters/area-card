@@ -63,8 +63,8 @@ import "./section-card";
 import "./section-title";
 import { entityScopeMap, setScopeEntityOrder, type AreaEntityOrder } from "./entity-order";
 import {
+  contentCardKey,
   layoutPinnedCards,
-  pinEntityId,
   pinMode,
   reorderPins,
   setPinMode,
@@ -120,7 +120,7 @@ import {
 } from "./group-suggestions";
 import { syncGroupSuggestions, type GroupSelectionSession } from "./group-ui";
 import { syncAreaEditButton, syncBackButton, syncCloseButtonTooltip, syncPinEditButton } from "./header-tooltips";
-import { flattenPopupCards } from "./popup-cards";
+import { flattenPopupCards, sectionCardsFromPopup } from "./popup-cards";
 import {
   areaSettingsPath,
   closeRoomPage,
@@ -447,7 +447,11 @@ class AreaCard extends HTMLElement {
   private autoplayFailed = false;
   private videoPlayer?: CameraStreamPlayer;
   private pinnedRowsVisible = false;
+  /** Floor-header section filter. Null keeps the collapsed stack on pinned entities. */
+  private contentSection: RollupId | null = null;
   private popupCards: readonly Record<string, unknown>[] = [];
+  /** Room-page section cards, still grouped, so a floor filter can show one section. */
+  private roomPageCards: readonly Record<string, unknown>[] = [];
   private visibleSections?: AreaSections;
   private relatedGroupMemberships: ReadonlyMap<string, readonly string[]> = new Map();
   private groupSession: GroupSelectionSession | null = null;
@@ -494,6 +498,19 @@ class AreaCard extends HTMLElement {
 
   getCardSize(): number {
     return 2;
+  }
+
+  /**
+   * Floor cards call this so every area shows one section's entities, or pinned
+   * entities when `section` is null. Unpinned entities of that type are included.
+   */
+  setContentSection(section: RollupId | null): void {
+    if (this.contentSection === section) return;
+    this.contentSection = section;
+    const hass = this._hass;
+    const areaId = this.boundAreaId();
+    if (!hass || !areaId || !this.buttonEl) return;
+    this.syncPinnedRow(hass, areaId);
   }
 
   setInheritedScope(scope: string, explicit: boolean): void {
@@ -859,6 +876,12 @@ class AreaCard extends HTMLElement {
     const popupConfig = view.popup;
     const buttonKey = JSON.stringify(buttonConfig);
     const popupKey = JSON.stringify(popupConfig);
+    this.roomPageCards = Array.isArray(popupConfig.cards)
+      ? popupConfig.cards.filter(
+          (card): card is Record<string, unknown> =>
+            Boolean(card) && typeof card === "object" && !Array.isArray(card),
+        )
+      : [];
     this.popupCards = popupCardsFrom(popupConfig);
 
     if (this.signature !== signature || !this.buttonEl || !this.popupEl) {
@@ -1652,14 +1675,17 @@ class AreaCard extends HTMLElement {
     );
     this.pinSticky = visible.sticky;
     this.armPinSticky(visible.deadline, now);
-    const selected = selectPinnedCards(this.popupCards, visible.ids);
-    const layout = layoutPinnedCards(selected, pins.solo);
+    const section = this.contentSection;
+    const selected = section
+      ? sectionCardsFromPopup(this.roomPageCards, section)
+      : selectPinnedCards(this.popupCards, visible.ids);
+    const layout = layoutPinnedCards(selected, section ? undefined : pins.solo);
     this.pinnedRowsVisible = layout.length > 0;
     this.applyShownPicture(hass, shown);
     const wanted = new Set<string>();
     for (const row of layout) {
       for (const item of row.cards) {
-        const id = pinEntityId(item.config);
+        const id = contentCardKey(item.config);
         if (id) wanted.add(id);
       }
     }
@@ -1683,7 +1709,7 @@ class AreaCard extends HTMLElement {
     layout.forEach((row, index) => {
       const rowEl = rowEls[index];
       row.cards.forEach((item, cardIndex) => {
-        const id = pinEntityId(item.config);
+        const id = contentCardKey(item.config);
         if (!id) return;
         const card = this.pinnedCard(host, id, item.config, hass);
         applyPinnedCardStyle(card, item.width);

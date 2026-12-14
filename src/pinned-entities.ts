@@ -320,6 +320,19 @@ export function pinEntityId(config: Record<string, unknown> | null | undefined):
   return extractCardEntityId(current);
 }
 
+/**
+ * Stable identity for a card drawn in the collapsed stack.
+ * Section titles that head a device group use their title. Top-level section
+ * headings are not rows.
+ */
+export function contentCardKey(config: Record<string, unknown> | null | undefined): string | null {
+  const id = pinEntityId(config);
+  if (id) return id;
+  if (!config || config.type !== SECTION_TITLE || config.variant !== "group") return null;
+  const title = config.title;
+  return typeof title === "string" && title.length > 0 ? `heading:${title}` : null;
+}
+
 /** Stored pin order, original card objects, first entity id only. */
 export function selectPinnedCards(
   cards: readonly Record<string, unknown>[],

@@ -5,9 +5,13 @@ import { floorClimateSummary, type FloorClimateSummary } from "./floor-climate";
 import { createFloorOptionsButton, syncFloorOptionsButton } from "./floor-menu";
 import {
   floorCollapsedAreasKey,
+  floorContentKey,
   floorExpandedKey,
   floorRuntimeConfig,
   floorSortByPresenceKey,
+  nextFloorContent,
+  parseFloorContent,
+  type FloorContent,
   type FloorRuntimeConfig,
 } from "./floor-state";
 import { areasOnFloor, computeFloorHide, floorDisplay, type AreaRef } from "./floors";
@@ -41,6 +45,7 @@ import {
 } from "./instance-scope";
 import {
   cachedFloorCollapsedAreas,
+  cachedFloorContent,
   cachedFloorExpanded,
   cachedFloorSortByPresence,
   cachedPins,
@@ -48,6 +53,7 @@ import {
   claimLegacyFloorState,
   ensureUserData,
   saveFloorCollapsedAreas,
+  saveFloorContent,
   saveFloorExpanded,
   saveFloorSortByPresence,
   subscribeUserData,
@@ -57,6 +63,7 @@ type AreaCardElement = HTMLElement & {
   hass?: ClassifierHass;
   setConfig?: (config: Record<string, unknown>) => void;
   setInheritedScope?: (scope: string, explicit: boolean) => void;
+  setContentSection?: (section: Exclude<FloorContent, "pinned"> | null) => void;
 };
 
 const CONFIG_FORM = {
@@ -75,14 +82,16 @@ class FloorCard extends HTMLElement {
   private _expanded = true;
   private _collapsedAreas = 0;
   private _sortByPresence = true;
+  private _content: FloorContent = "pinned";
+  private dotModels: FloorDot[] = [];
   private headerEl?: HTMLElement;
   private bodyEl?: HTMLElement;
   private presenceEl?: HTMLElement;
   private climateEl?: HTMLElement;
   private optionsBtn?: HTMLButtonElement;
+  private pinEl?: HTMLButtonElement;
   private dotsEl?: HTMLElement;
   private dotsStructure = "";
-  private fitObserver?: ResizeObserver;
   private areaEls = new Map<string, AreaCardElement>();
   private renderedFloor?: string;
   private renderedAreas?: string;
@@ -147,10 +156,10 @@ class FloorCard extends HTMLElement {
       this.presenceEl = undefined;
       this.climateEl = undefined;
       this.optionsBtn = undefined;
+      this.pinEl = undefined;
       this.dotsEl = undefined;
       this.dotsStructure = "";
-      this.fitObserver?.disconnect();
-      this.fitObserver = undefined;
+      this.dotModels = [];
       this.areaEls.clear();
       this.renderedFloor = undefined;
       this.renderedAreas = undefined;
@@ -230,6 +239,12 @@ class FloorCard extends HTMLElement {
         if (!this.headerEl) return;
         this.syncOptionsButton(this.areaEls.size);
         this.schedule();
+      } else if (key === floorContentKey(floorId, floorScope)) {
+        this._content = cachedFloorContent(floorId, floorScope);
+        if (!this.headerEl) return;
+        this.syncPin();
+        this.syncDots(this.dotModels);
+        this.applyContentSection();
       } else if (key.startsWith(PINNED_KEY_PREFIX)) {
         const { instanceId } = splitScopedStateId(key.slice(PINNED_KEY_PREFIX.length));
         if (instanceId === areaScope) this.schedule();
@@ -242,8 +257,6 @@ class FloorCard extends HTMLElement {
     unregisterCardInstance(this);
     this.unsubscribeUserData?.();
     this.unsubscribeUserData = undefined;
-    this.fitObserver?.disconnect();
-    this.fitObserver = undefined;
   }
 
   private schedule(): void {
@@ -289,6 +302,7 @@ class FloorCard extends HTMLElement {
     this._expanded = cachedFloorExpanded(floorId, floorScope);
     this._collapsedAreas = cachedFloorCollapsedAreas(floorId, floorScope) ?? this._config.collapsedAreas;
     this._sortByPresence = cachedFloorSortByPresence(floorId, floorScope) ?? this._config.sortByPresence;
+    this._content = cachedFloorContent(floorId, floorScope);
     const { name, icon } = floorDisplay(hass, floorId);
     const areas = areasOnFloor(hass, floorId, this._sortByPresence);
     if (canClaimLegacy && areas.length > 0) {
@@ -341,8 +355,9 @@ class FloorCard extends HTMLElement {
     this.syncPresence(presenceBadge, occupancyTip);
     this.syncClimate(climate);
     this.syncOptionsButton(areas.length);
+    this.dotModels = dots;
+    this.syncPin();
     this.syncDots(dots);
-    this.watchHeaderWidth();
 
     // Rebuild area list when membership or order changes
     if (this.renderedAreas !== areasKey) {
@@ -361,6 +376,7 @@ class FloorCard extends HTMLElement {
     }
 
     this.syncBody();
+    this.applyContentSection();
 
     // Always forward hass to every area card
     for (const el of this.areaEls.values()) {
@@ -377,24 +393,36 @@ class FloorCard extends HTMLElement {
     // document stylesheet does not reach it.
     header.style.cssText = [
       "display:flex",
-      "align-items:center",
+      "flex-direction:column",
+      "align-items:stretch",
       "box-sizing:border-box",
-      "height:calc(var(--row-height, 44px) * 0.8 + var(--row-gap, 8px) * (0.8 - 1))",
+      "gap:2px",
+      "padding:2px 0 4px",
       "background:none",
-      "overflow:hidden",
+      "overflow:visible",
       "cursor:pointer",
       "user-select:none",
       "color:var(--primary-text-color)",
     ].join(";");
-    header.addEventListener("click", () => this.toggle());
+    header.addEventListener("click", (event) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(".floor-card-pin, .floor-card-dot, .floor-card-options-btn, .floor-card-options-menu")
+      ) {
+        return;
+      }
+      this.toggle();
+    });
     return header;
   }
 
   private populateHeader(header: HTMLElement, icon: string | null, name: string): void {
     header.innerHTML = "";
 
+    let iconEl: HTMLElement | undefined;
     if (icon) {
-      const iconEl = document.createElement("ha-icon");
+      iconEl = document.createElement("ha-icon");
       iconEl.className = "floor-card-icon";
       iconEl.setAttribute("icon", icon);
       iconEl.style.cssText = [
@@ -406,7 +434,6 @@ class FloorCard extends HTMLElement {
         "--mdc-icon-size:24px",
         "color:var(--primary-text-color)",
       ].join(";");
-      header.append(iconEl);
     }
 
     const nameEl = document.createElement("h4");
@@ -414,7 +441,7 @@ class FloorCard extends HTMLElement {
     nameEl.textContent = name;
     nameEl.style.cssText = [
       "display:block",
-      "flex:0 0 auto",
+      "flex:0 1 auto",
       "margin:0 12px 0 " + (icon ? "0" : "16px"),
       "padding:0",
       "min-width:0",
@@ -434,7 +461,7 @@ class FloorCard extends HTMLElement {
       "display:none",
       "align-items:center",
       "flex:0 0 auto",
-      "margin:0 12px 0 -6px",
+      "margin:0",
       "padding:1px 6px",
       "border-radius:999px",
       "font-size:10px",
@@ -457,7 +484,7 @@ class FloorCard extends HTMLElement {
       "display:none",
       "flex:0 1 auto",
       "min-width:0",
-      "margin:0 12px 0 0",
+      "margin:0",
       "font-size:13px",
       "font-weight:500",
       "line-height:1.4",
@@ -506,15 +533,63 @@ class FloorCard extends HTMLElement {
       },
     });
 
+    if (this.optionsBtn) this.optionsBtn.style.margin = "0";
+
+    this.pinEl = document.createElement("button");
+    this.pinEl.type = "button";
+    this.pinEl.className = "floor-card-pin";
+    this.pinEl.setAttribute("aria-label", "Pinned entities");
+    this.pinEl.style.cssText = [
+      "display:flex",
+      "align-items:center",
+      "justify-content:center",
+      "box-sizing:border-box",
+      "flex:0 0 auto",
+      `margin:0 ${DOT_GAP_PX}px 0 0`,
+      "padding:0",
+      "border:none",
+      "border-radius:50%",
+      "cursor:pointer",
+      `width:${DOT_PX}px`,
+      `height:${DOT_PX}px`,
+      `--mdc-icon-size:${DOT_ICON_PX}px`,
+      "color:var(--secondary-text-color)",
+    ].join(";");
+    const pinIcon = document.createElement("ha-icon");
+    pinIcon.setAttribute("icon", "mdi:pin");
+    pinIcon.style.cssText = [
+      "display:flex",
+      `width:${DOT_ICON_PX}px`,
+      `height:${DOT_ICON_PX}px`,
+      `--mdc-icon-size:${DOT_ICON_PX}px`,
+      "color:inherit",
+      "pointer-events:none",
+    ].join(";");
+    this.pinEl.append(pinIcon);
+    this.pinEl.addEventListener("pointerenter", () => {
+      if (!this.pinEl) return;
+      showAreaDotTooltip(this.pinEl, "Pinned entities");
+    });
+    this.pinEl.addEventListener("pointerleave", hideAreaDotTooltip);
+    this.pinEl.addEventListener("pointerdown", (event) => {
+      event.stopPropagation();
+      hideAreaDotTooltip();
+    });
+    this.pinEl.addEventListener("click", (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      this.chooseContent("pinned");
+    });
+
     this.dotsEl = document.createElement("div");
     this.dotsEl.className = "floor-card-dots";
     this.dotsEl.style.cssText = [
       "display:flex",
       "align-items:center",
       "justify-content:flex-end",
-      "flex:0 1 auto",
+      "flex:0 0 auto",
       "min-width:0",
-      "overflow:hidden",
+      "overflow:visible",
       `gap:${DOT_GAP_PX}px`,
     ].join(";");
     this.dotsStructure = "";
@@ -540,7 +615,32 @@ class FloorCard extends HTMLElement {
     chevronEl.setAttribute("icon", this.chevronIcon());
     chevronWrap.append(chevronEl);
 
-    header.append(nameEl, this.presenceEl, this.climateEl, this.optionsBtn, lineEl, this.dotsEl, chevronWrap);
+    const titleRow = document.createElement("div");
+    titleRow.className = "floor-card-title";
+    titleRow.style.cssText = [
+      "display:flex",
+      "align-items:center",
+      "box-sizing:border-box",
+      "min-width:0",
+      "min-height:calc(var(--row-height, 44px) * 0.8 + var(--row-gap, 8px) * (0.8 - 1))",
+    ].join(";");
+    if (iconEl) titleRow.append(iconEl);
+    titleRow.append(nameEl, lineEl, this.pinEl, this.dotsEl, chevronWrap);
+
+    const meta = document.createElement("div");
+    meta.className = "floor-card-meta";
+    meta.style.cssText = [
+      "display:flex",
+      "align-items:center",
+      "gap:8px",
+      "box-sizing:border-box",
+      "min-width:0",
+      "min-height:22px",
+      `padding-left:${icon ? "54px" : "16px"}`,
+      "padding-right:8px",
+    ].join(";");
+    meta.append(this.presenceEl, this.climateEl, this.optionsBtn);
+    header.append(titleRow, meta);
   }
 
   private syncOptionsButton(maxAreas: number): void {
@@ -607,35 +707,6 @@ class FloorCard extends HTMLElement {
         if (el instanceof HTMLElement) this.paintDot(el, dot);
       });
     }
-    this.fitDots();
-  }
-
-  /** Keep the floor name intact and drop whole dots from the left when the row is wider than the header. */
-  private fitDots(): void {
-    const row = this.dotsEl;
-    if (!row || row.style.display === "none") return;
-    if (row.clientWidth === 0 && (this.headerEl?.clientWidth ?? 0) === 0) return;
-    row.style.flex = "0 1 auto";
-    row.style.width = "";
-    const count = row.children.length;
-    const full = count * DOT_PX + Math.max(0, count - 1) * DOT_GAP_PX;
-    const available = row.clientWidth;
-    let flex = "0 0 auto";
-    let width = "";
-    if (available < full - 0.5) {
-      const slot = DOT_PX + DOT_GAP_PX;
-      const fit = Math.max(0, Math.floor((available + DOT_GAP_PX) / slot));
-      const snapped = fit * DOT_PX + Math.max(0, fit - 1) * DOT_GAP_PX;
-      width = `${snapped}px`;
-    }
-    if (row.style.flex !== flex) row.style.flex = flex;
-    if (row.style.width !== width) row.style.width = width;
-  }
-
-  private watchHeaderWidth(): void {
-    if (!this.headerEl || this.fitObserver) return;
-    this.fitObserver = new ResizeObserver(() => this.fitDots());
-    this.fitObserver.observe(this.headerEl);
   }
 
   private makeDot(dot: FloorDot): HTMLElement {
@@ -663,6 +734,14 @@ class FloorCard extends HTMLElement {
       "color:inherit",
     ].join(";");
     el.append(icon);
+    el.addEventListener("click", (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      if (el.style.pointerEvents === "none") return;
+      const clicked = parseFloorContent(dot.id);
+      if (clicked === "pinned") return;
+      this.chooseContent(clicked);
+    });
     el.addEventListener("pointerenter", () => {
       const text = el.dataset.areaTip;
       if (!text) return;
@@ -678,15 +757,71 @@ class FloorCard extends HTMLElement {
     if (dot.label) el.dataset.areaTip = dot.label;
     else delete el.dataset.areaTip;
     const empty = dot.state === "empty";
+    const selected = this._content === dot.id;
     el.style.visibility = "visible";
     el.style.pointerEvents = empty ? "none" : "auto";
+    el.style.cursor = empty ? "default" : "pointer";
     el.style.background = dot.background;
     el.style.color = dot.color;
-    el.style.boxShadow = dot.ring ? `inset 0 0 0 1.5px ${dot.ring}` : "none";
+    const shadows: string[] = [];
+    if (dot.ring) shadows.push(`inset 0 0 0 1.5px ${dot.ring}`);
+    if (selected) {
+      shadows.push("0 0 0 1.5px var(--ha-card-background, var(--card-background-color, #fff))");
+      shadows.push("0 0 0 3px var(--primary-color)");
+    }
+    el.style.boxShadow = shadows.length > 0 ? shadows.join(", ") : "none";
+    if (empty) {
+      el.removeAttribute("role");
+      el.removeAttribute("aria-pressed");
+      el.removeAttribute("aria-label");
+    } else {
+      el.setAttribute("role", "button");
+      el.setAttribute("aria-pressed", selected ? "true" : "false");
+      el.setAttribute("aria-label", dot.label ?? dot.id);
+    }
     const icon = el.querySelector("ha-icon");
     if (icon instanceof HTMLElement) {
       icon.style.display = empty ? "none" : "flex";
+      icon.style.pointerEvents = "none";
     }
+  }
+
+  private syncPin(): void {
+    const pin = this.pinEl;
+    if (!pin) return;
+    const selected = this._content === "pinned";
+    pin.setAttribute("aria-pressed", selected ? "true" : "false");
+    pin.style.background = selected ? "var(--primary-color)" : "transparent";
+    pin.style.color = selected ? "var(--text-primary-color, #fff)" : "var(--secondary-text-color)";
+    pin.style.boxShadow = selected ? "none" : "inset 0 0 0 1.5px var(--secondary-text-color)";
+  }
+
+  private applyContentSection(): void {
+    const section = this._content === "pinned" ? null : this._content;
+    for (const el of this.areaEls.values()) el.setContentSection?.(section);
+  }
+
+  private chooseContent(clicked: FloorContent): void {
+    const next = nextFloorContent(this._content, clicked);
+    if (next === this._content) return;
+    const hass = this._hass;
+    const floorId = this._config?.floor;
+    if (!hass || !floorId) return;
+    const floorScope = this.resolvedFloorInstance().scope;
+    this._content = next;
+    this.syncPin();
+    this.syncDots(this.dotModels);
+    this.applyContentSection();
+    void saveFloorContent(hass, floorId, next, floorScope).then(
+      () => undefined,
+      () => {
+        if (this._config?.floor !== floorId || this.resolvedFloorInstance().scope !== floorScope) return;
+        this._content = cachedFloorContent(floorId, floorScope);
+        this.syncPin();
+        this.syncDots(this.dotModels);
+        this.applyContentSection();
+      },
+    );
   }
 
   private chevronIcon(): string {

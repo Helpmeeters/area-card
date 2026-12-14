@@ -33,6 +33,7 @@ export const FLOOR_KEY_PREFIXES = [
   "area-card-floor-expanded:",
   "area-card-floor-collapsed-areas:",
   "area-card-floor-sort-presence:",
+  "area-card-floor-content:",
 ];
 
 export const INSTANCE_MIGRATIONS_KEY = "area-card-instance-migrations";

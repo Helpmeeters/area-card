@@ -24,13 +24,17 @@ import {
 } from "./entity-order";
 import {
   FLOOR_COLLAPSED_AREAS_KEY_PREFIX,
+  FLOOR_CONTENT_KEY_PREFIX,
   FLOOR_EXPANDED_KEY_PREFIX,
   FLOOR_SORT_BY_PRESENCE_KEY_PREFIX,
   floorCollapsedAreasKey,
+  floorContentKey,
   floorExpandedKey,
   floorSortByPresenceKey,
   parseFloorCollapsedAreas,
+  parseFloorContent,
   parseFloorSortByPresence,
+  type FloorContent,
 } from "./floor-state";
 import {
   GROUP_IGNORE_KEY_PREFIX,
@@ -87,6 +91,7 @@ type CacheEntry =
   | { kind: "floor"; expanded: boolean }
   | { kind: "floorCollapsedAreas"; count: number }
   | { kind: "floorSortByPresence"; enabled: boolean }
+  | { kind: "floorContent"; content: FloorContent }
   | { kind: "battery"; mode: BatteryMode }
   | { kind: "order"; order: AreaEntityOrder }
   | { kind: "background"; bg: AreaBackgroundMode }
@@ -139,6 +144,10 @@ function isFloorSortByPresenceKey(key: string): boolean {
   return key.startsWith(FLOOR_SORT_BY_PRESENCE_KEY_PREFIX);
 }
 
+function isFloorContentKey(key: string): boolean {
+  return key.startsWith(FLOOR_CONTENT_KEY_PREFIX);
+}
+
 function isBatteryKey(key: string): boolean {
   return key.startsWith(BATTERY_MODE_KEY_PREFIX);
 }
@@ -165,6 +174,7 @@ function isAreaCardKey(key: string): boolean {
     isFloorKey(key) ||
     isFloorCollapsedAreasKey(key) ||
     isFloorSortByPresenceKey(key) ||
+    isFloorContentKey(key) ||
     isBatteryKey(key) ||
     isOrderKey(key) ||
     isBackgroundKey(key) ||
@@ -239,6 +249,7 @@ function departsFromDefault(entry: CacheEntry): boolean {
   if (entry.kind === "floor") return entry.expanded === false;
   if (entry.kind === "floorCollapsedAreas") return entry.count > 0;
   if (entry.kind === "floorSortByPresence") return entry.enabled === false;
+  if (entry.kind === "floorContent") return entry.content !== "pinned";
   if (entry.kind === "battery") return entry.mode !== "off";
   if (entry.kind === "order") return Object.keys(entry.order).length > 0;
   if (entry.kind === "background") return entry.bg.mode !== "light-tint";
@@ -287,6 +298,14 @@ function commitFloorSortByPresence(key: string, enabled: boolean): void {
   const previous = prev?.kind === "floorSortByPresence" ? prev.enabled : true;
   cache.set(key, { kind: "floorSortByPresence", enabled });
   if (previous !== enabled) notify(key);
+}
+
+function commitFloorContent(key: string, content: FloorContent): void {
+  const prev = cache.get(key);
+  if (prev?.kind === "floorContent" && prev.content === content) return;
+  const previous = prev?.kind === "floorContent" ? prev.content : "pinned";
+  cache.set(key, { kind: "floorContent", content });
+  if (previous !== content) notify(key);
 }
 
 function commitBattery(key: string, mode: BatteryMode): void {
@@ -338,6 +357,7 @@ function commitSent(key: string, value: unknown): void {
   else if (isFloorKey(key)) commitFloor(key, floorBoolean(value));
   else if (isFloorCollapsedAreasKey(key)) commitFloorCollapsedAreas(key, parseFloorCollapsedAreas(value));
   else if (isFloorSortByPresenceKey(key)) commitFloorSortByPresence(key, parseFloorSortByPresence(value));
+  else if (isFloorContentKey(key)) commitFloorContent(key, parseFloorContent(value));
   else if (isBatteryKey(key)) commitBattery(key, parseBatteryMode(value));
   else if (isOrderKey(key)) commitOrder(key, parseEntityOrder(value));
   else if (isBackgroundKey(key)) commitBackground(key, parseAreaBackground(value));
@@ -373,6 +393,7 @@ function serializeCacheEntry(entry: CacheEntry): unknown {
   if (entry.kind === "floor") return entry.expanded;
   if (entry.kind === "floorCollapsedAreas") return entry.count;
   if (entry.kind === "floorSortByPresence") return entry.enabled;
+  if (entry.kind === "floorContent") return entry.content;
   if (entry.kind === "battery") return entry.mode;
   if (entry.kind === "order") return serializeEntityOrder(entry.order);
   if (entry.kind === "background") return serializeAreaBackground(entry.bg);
@@ -398,6 +419,7 @@ function applyDocument(doc: Record<string, unknown>, gen: number, migrateLegacyB
     if (isPinKey(key)) commitPins(key, parseAreaPins(raw));
     else if (isFloorCollapsedAreasKey(key)) commitFloorCollapsedAreas(key, parseFloorCollapsedAreas(raw));
     else if (isFloorSortByPresenceKey(key)) commitFloorSortByPresence(key, parseFloorSortByPresence(raw));
+    else if (isFloorContentKey(key)) commitFloorContent(key, parseFloorContent(raw));
     else if (isBatteryKey(key)) commitBattery(key, parseBatteryMode(raw));
     else if (isOrderKey(key)) commitOrder(key, parseEntityOrder(raw));
     else if (isBackgroundKey(key)) commitBackground(key, parseAreaBackground(raw));
@@ -839,6 +861,7 @@ export function claimLegacyFloorState(
     { legacyKey: floorExpandedKey(floorId), scopedKey: floorExpandedKey(floorId, instanceId) },
     { legacyKey: floorCollapsedAreasKey(floorId), scopedKey: floorCollapsedAreasKey(floorId, instanceId) },
     { legacyKey: floorSortByPresenceKey(floorId), scopedKey: floorSortByPresenceKey(floorId, instanceId) },
+    { legacyKey: floorContentKey(floorId), scopedKey: floorContentKey(floorId, instanceId) },
   ]);
 }
 
@@ -900,6 +923,21 @@ export function saveFloorSortByPresence(
   instanceId?: string,
 ): Promise<void> {
   return setValue(hassApi(hass), floorSortByPresenceKey(floorId, instanceId), enabled);
+}
+
+export function cachedFloorContent(floorId: string, instanceId?: string): FloorContent {
+  const entry = cache.get(floorContentKey(floorId, instanceId));
+  if (!entry || entry.kind !== "floorContent") return "pinned";
+  return entry.content;
+}
+
+export function saveFloorContent(
+  hass: ClassifierHass,
+  floorId: string,
+  content: FloorContent,
+  instanceId?: string,
+): Promise<void> {
+  return setValue(hassApi(hass), floorContentKey(floorId, instanceId), parseFloorContent(content));
 }
 
 export function cachedBatteryMode(areaId: string, instanceId?: string): BatteryMode {

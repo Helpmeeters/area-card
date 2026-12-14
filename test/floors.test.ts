@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   floorCollapsedAreasKey,
+  floorContentKey,
   floorRuntimeConfig,
   floorSortByPresenceKey,
+  nextFloorContent,
   parseFloorCollapsedAreas,
+  parseFloorContent,
   parseFloorSortByPresence,
 } from "../src/floor-state";
 import { areasOnFloor, areasOnFloorByPresence, floorIds, floorsSortedByPresence } from "../src/floors";
@@ -105,6 +108,20 @@ describe("floor UI state parsers", () => {
     assert.equal(parseFloorSortByPresence(false), false);
     assert.equal(parseFloorSortByPresence("false"), false);
     assert.equal(parseFloorSortByPresence("true", false), true);
+  });
+
+  it("keys and parses the floor content selection, defaulting to pinned", () => {
+    assert.equal(floorContentKey("downstairs"), "area-card-floor-content:downstairs");
+    assert.equal(floorContentKey("downstairs", "dash"), "area-card-floor-content:downstairs@dash");
+    assert.equal(parseFloorContent(undefined), "pinned");
+    assert.equal(parseFloorContent("pinned"), "pinned");
+    assert.equal(parseFloorContent("climate"), "pinned");
+    assert.equal(parseFloorContent("lights"), "lights");
+    assert.equal(nextFloorContent("pinned", "lights"), "lights");
+    assert.equal(nextFloorContent("lights", "lights"), "pinned");
+    assert.equal(nextFloorContent("lights", "pinned"), "pinned");
+    assert.equal(nextFloorContent("lights", "locks"), "locks");
+    assert.equal(nextFloorContent("pinned", "pinned"), "pinned");
   });
 });
 
