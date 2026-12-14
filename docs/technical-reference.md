@@ -43,7 +43,9 @@ All three cards ship in one bundle (`area-card.js`), alongside prefixed vendor b
 
 Valid section IDs:
 
-`climate`, `lights`, `media`, `cameras`, `switches`, `occupancy`, `openings`, `satellites`, `sensors`, `locks`, `alarms`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`
+`climate`, `lights`, `media`, `security`, `switches`, `occupancy`, `openings`, `sensors`, `locks`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`
+
+`media` holds media players and satellites. `security` holds alarm panels (and Alarm.com companions) and cameras. `hide_sections` still accepts `cameras`, `alarms`, and `satellites` to hide only that part. `security` hides cameras and alarms together. `media` hides players and satellites together.
 
 ### `hide_sections`
 
@@ -55,22 +57,20 @@ Valid section IDs:
   - Hiding `helpers` removes that count from the subtitle and the room page section card.
   - Hiding `automations` removes that piece from the subtitle and the room page section card.
   - None of those six change the dot-row width.
-- Hiding `sensors`, `locks`, `alarms`, or `vacuums` removes both that dot and the room page section card.
+- Hiding `sensors`, `locks`, `security`, or `vacuums` removes both that dot and the room page section card. Hiding `cameras` or `alarms` removes only that part of Security. Hiding `satellites` removes only satellites from Media.
 
 ### Collapsed Dot Row
 
 The collapsed button keeps one 15px dot slot for every section except `climate`, `occupancy`, `buttons`, `scenes`, `scripts`, `helpers`, and `automations`, in fixed order so stacked rooms line up:
 
 1. `lights`
-2. `media`
-3. `cameras`
+2. `media` (media players and satellites)
+3. `security` (alarms and cameras)
 4. `switches`
 5. `openings`
-6. `satellites`
-7. `sensors`
-8. `locks`
-9. `alarms`
-10. `vacuums`
+6. `sensors`
+7. `locks`
+8. `vacuums`
 
 Each dot slot renders in one of three states:
 
@@ -80,10 +80,10 @@ Each dot slot renders in one of three states:
 
 Active criteria per dotted section:
 
-- **Cameras** (`cameras`): filled when a camera is `recording` or `streaming`; hollow ring when present but idle; invisible when the area has no camera.
+- **Media** (`media`): filled when a media player is `on`, `playing`, `paused`, or `buffering`, or a satellite's alarm (or companion LED, when the alarm is not on) is `on`. Hollow ring when players or satellites are present and idle. Invisible when the area has neither.
+- **Security** (`security`): filled when a camera is `recording` or `streaming`, or an `alarm_control_panel` is not `disarmed`, `unavailable`, or `unknown`. Hollow ring when cameras or panels are present but idle, or when only companion alarm system/keypad devices are present. Invisible when the area has neither cameras nor alarm devices. The status chip keeps the two counts separate, such as `Security 1/1 Armed, 0/2 On`.
 - **Other Sensors** (`sensors`): filled when any binary sensor in that section is `on`; hollow ring when present and no binary sensor is `on`; invisible when absent.
 - **Locks** (`locks`): filled when any lock is not `locked`, `unavailable`, or `unknown`.
-- **Alarms** (`alarms`): filled when any `alarm_control_panel` is not `disarmed`, `unavailable`, or `unknown`; hollow ring when disarmed (or when only companion alarm system/keypad devices are present); invisible when absent.
 - **Vacuums** (`vacuums`): filled when a vacuum is `cleaning`, `returning`, or `on`.
 
 Responsive layout on narrow cards:
@@ -114,17 +114,17 @@ Separators:
 
 The collapsed button and the room page are the same card. Tapping the button or a visible dot navigates to `#area-<area_id>` and opens a full-bleed room page (`position: fixed; inset: 0`, covering Home Assistant's app chrome with its own scroll container and `role="region"` semantics; browser-back and deep links work via the `#area-<area_id>` hash).
 
-Each non-empty section renders as its own card (`custom:area-card-section-card`) in a centered, responsive column layout (1 column below `840px`, 2 columns at `840px–1239px`, and 3 columns at `1240px` and above; capped to the number of cards so sparse rooms remain centered), packing cards shortest-column-first from `POPUP_SECTION_ORDER` (`status`, `climate`, `lights`, `media`, `cameras`, `switches`, `occupancy`, `openings`, `satellites`, `sensors`, `locks`, `alarms`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`) so tall cards naturally sit beside multiple stacked short cards without row-height dead space:
+Each non-empty section renders as its own card (`custom:area-card-section-card`) in a centered, responsive column layout (1 column below `840px`, 2 columns at `840px–1239px`, and 3 columns at `1240px` and above; capped to the number of cards so sparse rooms remain centered), packing cards shortest-column-first from `POPUP_SECTION_ORDER` (`status`, `climate`, `lights`, `media`, `security`, `switches`, `occupancy`, `openings`, `sensors`, `locks`, `vacuums`, `buttons`, `scenes`, `scripts`, `helpers`, `automations`) so tall cards naturally sit beside multiple stacked short cards without row-height dead space:
 
-- **Full-width bands (12 columns)**: `status` (summary strip across the top of the page) and multi-camera `cameras` (2 cameras side-by-side on wide viewports when multiple cameras are present).
-- **Column cards**: single-camera `cameras` and all other sections flow into the centered 1/2/3-column masonry stack. **Switches** and **Entries** (`openings`) remain separate cards.
+- **Full-width bands (12 columns)**: `status` (summary strip across the top of the page) and `security` when it shows more than one camera (those cameras sit side-by-side on wide viewports; alarm panels in the same card stay full width).
+- **Column cards**: `security` with one camera or none, and all other sections, flow into the centered 1/2/3-column masonry stack. **Switches** and **Entries** (`openings`) remain separate cards. **Media** is one card (players, then satellites). **Security** is one card (alarms, then cameras).
 - Inside each section card, half-width row pairing (`pairHalfWidthCards` and `grid_options.columns: 6`) continues to place two compact rows side-by-side in a 12-column inner grid.
 - Empty sections stay off the room page, except empty creatable sections (`scenes`, `scripts`, `helpers`, `automations`), which collapse into a bottom **Add** chip row (see Section Create Actions).
 
 ### Status Section
 
 - Heading uses a list icon.
-- Lists rollups for active/total counts, such as `Lights 1/4 On`, `Cameras 1/2 On`, `Other Sensors 1/2 On`, `Locks 1/2 Unlocked`, `Vacuums 1/2 Cleaning`.
+- Lists rollups for active/total counts, such as `Lights 1/4 On`, `Media 1/2 On`, `Security 1/1 Armed, 1/2 On`, `Other Sensors 1/2 On`, `Locks 1/2 Unlocked`, `Vacuums 1/2 Cleaning`.
 - Automations status chip reads `Automations 2/3 on, 0 disabled`, or `Automations 1 disabled` when none are on or off. Disabled automations are not part of the fraction.
 
 ### Section Headings & Entity Rules
@@ -134,13 +134,12 @@ Each section card heading uses its section icon to the left of the title.
 - **Climate**: lists temperature and humidity sensors, thermostats, humidifiers, water heaters, and extra environment readings (illuminance, carbon dioxide, carbon monoxide, particulate matter, air quality, volatile organic compounds, moisture, and standalone pressure). Temperature sensors on the same device as a `climate.*` thermostat are omitted from the room's Climate section and collapsed subtitle (since thermostat cards already display the thermostat's temperature), while remaining available for the floor header's median temperature; same-device humidity sensors stay listed. Sensor rows and water heaters are entity cards; thermostats default to the bundled Mushroom climate card (configurable per card instance via **Thermostat Card** in room-page edit mode); humidifiers use the humidifier card with target humidity control. Default thermostats and humidifiers toggle from the icon while the rest of the row opens more-info.
 - **Lights**: all lights (both on/off and dimmable/color/light-group rows) toggle from the icon while the rest of the row opens more-info; dimmable lights keep the Mushroom light card controls. A `switch.*_led` on the same device renders as a dot on the right of that light and toggles only the LED. A light (or a member of a light group) listed in an Adaptive Lighting switch's `manual_control`, `manual_control_brightness`, or `manual_control_color` shows a crossed-out sun (`mdi:weather-sunny-off`); clicking it calls `adaptive_lighting.set_manual_control` with `manual_control: false` to release that light. Adaptive Lighting switches (`platform: adaptive_lighting`, or `switch.adaptive_lighting_*`) are swept out of **Switches** and grouped by Adaptive Lighting device into one full-width Adaptive Lighting card per instance at the bottom of **Lights**. Each card shows a Kelvin gradient bar (current `color_temp_kelvin` tick), live Kelvin/brightness readout, a main on/off control, Color / Brightness / Sleep companion toggles with tooltips, and an expandable settings panel (`adaptive_lighting.change_switch_settings`) for min/max brightness, min/max color temp, sleep brightness/color temp, and reset to configuration defaults.
 - **Switches & Covers**: switches and `cover.*` openings toggle from the icon while the rest of the row opens more-info.
-- **Media & Satellites**:
-  - Entities belonging to a kiosk satellite stay on the one **Satellites** card.
+- **Media**: media players, then satellites, on one card.
   - When the installed Kiosk Satellite Card is loaded, a satellite with a device renders as `custom:kiosk-satellite-card` with `device` set to the satellite device (the old `kiosk-redisplay` name and locally served builds are left unused).
-  - `assist_satellite.<name>_assist_satellite` pairs with `media_player.<name>` (even if the player has no area). That player appears under **Media players** when Kiosk Satellite Card is not loaded or the satellite has no device. When Kiosk Satellite Card is loaded and showing Now Playing, the paired player is omitted from **Media players** (Now Playing remains shown while idle, off, unknown, or unavailable).
+  - `assist_satellite.<name>_assist_satellite` pairs with `media_player.<name>` (even if the player has no area). That player appears under **Media** when Kiosk Satellite Card is not loaded or the satellite has no device. When Kiosk Satellite Card is loaded and showing Now Playing, the paired player is omitted from the player rows (Now Playing remains shown while idle, off, unknown, or unavailable).
   - When **Helpmeet: Bermuda Music** (`custom:bermuda-music-card`) is installed, `media_player` entities backed by Bermuda Music (`platform: bermuda_music`, device model `Bermuda Music`, or `room_allocations` attribute) render using `custom:bermuda-music-card` instead of `media-control` (falling back to `media-control` when Bermuda Music Card is not installed).
-- **Cameras**: each camera renders as a `picture-entity` card with `camera_view: auto`, showing its picture rather than only its name; tapping opens more-info.
-- **Other Sensors, Locks, Alarms, Vacuums**: follow Satellites in that order. An Other Sensors row is an entity card (non-climate `sensor.*` and non-opening/occupancy `binary_sensor.*` entities), grouped by device under a device subheading when assigned to a named device. Lock, alarm control panel, and vacuum rows are full width.
+- **Security**: alarm panels and companions first, then cameras. Each camera renders as a `picture-entity` card with `camera_view: auto`, showing its picture rather than only its name; tapping opens more-info.
+- **Other Sensors, Locks, Vacuums**: follow Security in that order. An Other Sensors row is an entity card (non-climate `sensor.*` and non-opening/occupancy `binary_sensor.*` entities), grouped by device under a device subheading when assigned to a named device. Lock and vacuum rows are full width. Alarm rows live in **Security** and are full width.
 - **Alarms & Companions**: each `alarm_control_panel` renders as a compact full-width `area-card-alarm-panel` card that absorbs the panel's own trouble sensors and related Alarm.com Security System hub entities (Recent Activity as the clickable subtitle, active trouble/battery/warning alerts as compact header pills combining `sensor_low_battery` with `low_battery_count` devices without duplication, a compact 3-way `Disarmed / Home / Away` segmented mode control derived from `supported_features`, and compact `Stop Alarms` / `Clear Alarms In Memory` action buttons on the same control row). When **Alarmo Card** (`custom:alarmo-card`) is installed, `alarm_control_panel` entities backed by the Alarmo integration (`platform: alarmo` or device model `Alarmo`) render using `custom:alarmo-card` instead of `area-card-alarm-panel` (falling back to `area-card-alarm-panel` when Alarmo Card is not installed). Every absorbed entity remains reachable for its individual `more-info` popup — directly via tapping the panel icon/title, Recent Activity subtitle, or warning pills, long-pressing or right-clicking action buttons, or via the header `⋯` entity menu. Orphan Security System hubs without a panel in the same area fall back to standalone cards, Keypad devices render underneath (omitting `None` battery status and debug buttons), and active trouble alerts also surface an `Alarm Alerts` chip in **Status**.
 - **Buttons, Scenes, Scripts**: follow Vacuums, before Helpers. Tapping a button or input button presses it (holding opens more-info). Tapping a scene or script turns it on.
 - **Helpers & Automations**:
@@ -181,7 +180,7 @@ For admin users in non-demo mode (and while the room page is not in edit mode), 
 
 - Entity titles on the room page (including camera titles) drop a leading room name.
 - A row sits at half width inside its section card when its title and longest state line both fit beside the icon, so two rows (such as two lights) can share a line. A light's LED dot counts against that fit. Edit pencils overlay on hover and do not change half-row width.
-- Status chips, section headings, media players, Kiosk Satellite Cards, cameras, locks, and vacuums stay full width inside their section card.
+- Status chips, section headings, media players, Kiosk Satellite Cards, cameras, locks, and vacuums stay full width inside their section card. When Security shows more than one camera, those camera cells share the card two-up on wide viewports.
 - The room page header and collapsed button keep the full room name.
 
 ## Room Page Header, Battery, Pinning & Camera Backgrounds
@@ -240,7 +239,7 @@ For admin users in non-demo mode (and while the room page is not in edit mode), 
 All per-user persisted settings live in Home Assistant frontend user data (`.storage/frontend.user_data_<user_id>`) and are scoped to each card instance via `@<instance_id>`:
 
 - Area Card keys: `area-card-pinned:<area_id>@<instance_id>`, `area-card-background:<area_id>@<instance_id>`, `area-card-battery:<area_id>@<instance_id>`, `area-card-order:<area_id>@<instance_id>`, `area-card-group-ignore:<area_id>@<instance_id>`, and `area-card-thermostat-card:<area_id>@<instance_id>`.
-- Floor Card keys: `area-card-floor-expanded:<floor_id>@<instance_id>`, `area-card-floor-collapsed-areas:<floor_id>@<instance_id>`, `area-card-floor-sort-presence:<floor_id>@<instance_id>`, and `area-card-floor-content:<floor_id>@<instance_id>` (`pinned`, or a dotted section id such as `lights`).
+- Floor Card keys: `area-card-floor-expanded:<floor_id>@<instance_id>`, `area-card-floor-collapsed-areas:<floor_id>@<instance_id>`, `area-card-floor-sort-presence:<floor_id>@<instance_id>`, and `area-card-floor-content:<floor_id>@<instance_id>` (`pinned`, or a dotted section id such as `lights`). Stored `cameras` and `alarms` read back as `security`. Stored `satellites` reads back as `media`.
 
 Instance scope resolution:
 
@@ -256,5 +255,5 @@ Instance scope resolution:
 Setting `demo: true` fills the card from a built-in Demo Room without reading Home Assistant areas, entities, or states (`area` can be omitted; `hide_sections` still applies):
 
 - Named **Demo Room**, icon `mdi:home-assistant`, opens `#area-demo`, no area picture.
-- Includes every section: temperature and humidity on the subtitle; thermostat, humidifier, water heater, and illuminance in Climate; one dimmable light on (with LED switch dot) and one on/off light off; one playing media player; one idle camera; one switch on and one off; occupancy on; door contact off (82% battery); assist satellite; smoke sensor on (41% battery); one unlocked lock (18% battery) and one locked lock (76% battery); one cleaning vacuum (55% battery); button, input button, scene, and script; helpers (input boolean on, input select, timer); two automations (one on, one off).
+- Includes every section: temperature and humidity on the subtitle; thermostat, humidifier, water heater, and illuminance in Climate; one dimmable light on (with LED switch dot) and one on/off light off; one playing media player and one assist satellite in Media; one idle camera and one alarm panel in Security; one switch on and one off; occupancy on; door contact off (82% battery); smoke sensor on (41% battery); one unlocked lock (18% battery) and one locked lock (76% battery); one cleaning vacuum (55% battery); button, input button, scene, and script; helpers (input boolean on, input select, timer); two automations (one on, one off).
 - Service calls and more-info actions on demo entities are no-ops; template rows take their visible title and state from the mock.

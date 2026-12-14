@@ -573,11 +573,10 @@ describe("popup and button configs", () => {
       "climate",
       "lights",
       "media",
-      "cameras",
+      "security",
       "switches",
       "occupancy",
       "openings",
-      "satellites",
       "sensors",
       "locks",
       "vacuums",
@@ -1078,7 +1077,7 @@ describe("satellite scope", () => {
     assert.equal(cards.some((card) => card.entity === "binary_sensor.updoot_alarm_ringing"), false);
     assert.deepEqual(
       cards.filter((card) => card.title).map((card) => card.title),
-      ["Status", "Lights", "Entries", "Satellites"],
+      ["Status", "Lights", "Media", "Entries"],
     );
   });
 
@@ -1125,7 +1124,7 @@ describe("satellite scope", () => {
     const player = cards.find((card) => card.entity === "media_player.updoot");
     assert.equal(player?.type, "media-control");
     assert.equal(cards.some((card) => card.entity === "button.updoot_favorite_current_song"), false);
-    assert.ok(cards.some((card) => card.title === "Media players"));
+    assert.ok(cards.some((card) => card.title === "Media"));
   });
 
   it("uses the kiosk card for a satellite and leaves its player out of Media players", () => {
@@ -1189,7 +1188,8 @@ describe("satellite scope", () => {
       const kiosk = cards.find((card) => card.entity === "assist_satellite.updoot_assist_satellite");
       assert.equal(kiosk?.type, "custom:kiosk-satellite-card");
       assert.equal(kiosk?.style, undefined);
-      assert.equal(cards.some((card) => card.title === "Media players"), false);
+      assert.equal(cards.some((card) => card.entity === "media_player.updoot"), false);
+      assert.equal(cards.some((card) => card.title === "Media"), true);
     });
   });
 
@@ -1455,7 +1455,7 @@ describe("device sections", () => {
       [
         "Status",
         "Climate",
-        "Satellites",
+        "Media",
         "Other Sensors",
         "Locks",
         "Vacuums",
@@ -2122,34 +2122,34 @@ describe("section rollups", () => {
       "light.kiosk_led": state("light.kiosk_led", "off"),
     };
     const off = sectionRollups(sections, offStates);
-    assert.equal(sectionTitle("satellites"), "Satellites");
-    assert.equal(off[0]?.id, "satellites");
+    assert.equal(sectionTitle("media"), "Media");
+    assert.equal(off[0]?.id, "media");
     assert.deepEqual(
       off.map((rollup) => rollupLabel(rollup)),
-      ["Satellites 0/1 On"],
+      ["Media 0/1 On"],
     );
-    assert.equal(dotTooltipLabel("bubble-sub-button area-dot-satellites-off", off), "Satellites 0/1 On");
-    assert.equal(dotTooltipLabel("bubble-sub-button area-dot-satellites-empty", off), null);
+    assert.equal(dotTooltipLabel("bubble-sub-button area-dot-media-off", off), "Media 0/1 On");
+    assert.equal(dotTooltipLabel("bubble-sub-button area-dot-media-empty", off), null);
 
     const cards = buildPopupCards(sections, offStates, "Man Cave");
     assert.deepEqual(
       cards.filter((card) => card.title).map((card) => card.title),
-      ["Status", "Satellites"],
+      ["Status", "Media"],
     );
     const chips = cards.find((card) => String(card.type).endsWith("chips-card"));
     const contents = (chips?.chips as Array<{ content: string }>).map((chip) => chip.content);
-    assert.deepEqual(contents, ["Satellites 0/1 On"]);
+    assert.deepEqual(contents, ["Media 0/1 On"]);
 
     const alarmOn = sectionRollups(sections, {
       ...offStates,
       "binary_sensor.kiosk_alarm": state("binary_sensor.kiosk_alarm", "on"),
     });
-    assert.equal(rollupLabel(alarmOn[0]!), "Satellites 1/1 On");
+    assert.equal(rollupLabel(alarmOn[0]!), "Media 1/1 On");
     const ledOn = sectionRollups(sections, {
       "binary_sensor.kiosk_alarm": state("binary_sensor.kiosk_alarm", "off"),
       "light.kiosk_led": state("light.kiosk_led", "on"),
     });
-    assert.equal(rollupLabel(ledOn[0]!), "Satellites 1/1 On");
+    assert.equal(rollupLabel(ledOn[0]!), "Media 1/1 On");
     assert.equal(JSON.stringify(cards).includes("Kiosk & Satellites"), false);
   });
 });
@@ -2208,8 +2208,8 @@ describe("collapsed area dot tooltips", () => {
     assert.equal(JSON.stringify(lights).includes("switch.desk_led"), true);
     assert.equal(JSON.stringify(lights).includes("switch.fan"), false);
     assert.equal(JSON.stringify(lights).includes("camera.door"), false);
-    assert.deepEqual(areaDotTooltipCards("bubble-sub-button area-dot-media-on", tipSource), popupSection(popup, "Media players"));
-    assert.deepEqual(areaDotTooltipCards("bubble-sub-button area-dot-cameras-off", tipSource), popupSection(popup, "Cameras"));
+    assert.deepEqual(areaDotTooltipCards("bubble-sub-button area-dot-media-on", tipSource), popupSection(popup, "Media"));
+    assert.deepEqual(areaDotTooltipCards("bubble-sub-button area-dot-security-off", tipSource), popupSection(popup, "Security"));
     assert.deepEqual(areaDotTooltipCards("bubble-sub-button area-dot-openings-on", tipSource), popupSection(popup, "Entries"));
     assert.equal(areaDotTooltipCards("bubble-sub-button area-dot-occupancy-empty", tipSource), null);
     assert.equal(areaDotTooltipCards("bubble-sub-button area-dot-helpers-empty", tipSource), null);
@@ -2289,8 +2289,8 @@ describe("collapsed area dot tooltips", () => {
     assert.deepEqual(areaDotTooltipCards("bubble-sub-button area-dot-switches-on", tipSource), popupSection(popup, "Switches"));
     assert.deepEqual(areaDotTooltipCards("bubble-sub-button area-dot-openings-on", tipSource), popupSection(popup, "Entries"));
     assert.deepEqual(areaDotTooltipCards("bubble-sub-button area-dot-occupancy-on", tipSource), popupSection(popup, "Occupancy"));
-    const satellite = areaDotTooltipCards("bubble-sub-button area-dot-satellites-on", tipSource);
-    assert.deepEqual(satellite, popupSection(popup, "Satellites"));
+    const satellite = areaDotTooltipCards("bubble-sub-button area-dot-media-on", tipSource);
+    assert.deepEqual(satellite, popupSection(popup, "Media"));
     assert.equal(JSON.stringify(satellite).includes("light.kiosk_led"), true);
     assert.equal(JSON.stringify(satellite).includes("binary_sensor.kiosk_alarm"), true);
   });
@@ -2639,8 +2639,7 @@ describe("withoutSections and hide_sections on button config", () => {
     const cards = buildPopupCards(visible, states, "Room");
     const titles = cards.filter((c) => c.title).map((c) => c.title);
     assert.ok(titles.includes("Lights"), "Lights section should be present");
-    assert.ok(!titles.includes("Media players"), "Media players section should be hidden");
-    assert.ok(!titles.includes("Satellites"), "Satellites section should be hidden");
+    assert.ok(!titles.includes("Media"), "Media section should be hidden");
   });
 });
 
@@ -2659,11 +2658,11 @@ describe("floor-wide section hiding", () => {
     assert.ok(!hide.includes("openings"), "openings present in area2");
     assert.ok(!hide.includes("climate"), "climate present in area1 (temp sensor counts)");
     assert.ok(!hide.includes("helpers"), "helpers present in area2 (selects count)");
-    // media, switches, occupancy, satellites absent everywhere → hidden
+    // media, switches, occupancy, security absent everywhere → hidden
     assert.ok(hide.includes("media"));
     assert.ok(hide.includes("switches"));
     assert.ok(hide.includes("occupancy"));
-    assert.ok(hide.includes("satellites"));
+    assert.ok(hide.includes("security"));
     // Creatable sections stay out of floor-wide hide so Add chips still appear.
     assert.ok(!hide.includes("automations"));
     assert.ok(!hide.includes("scenes"));
@@ -3380,13 +3379,11 @@ describe("climate subtitle", () => {
     assert.deepEqual(collapsedDotSlots([]), [
       "lights",
       "media",
-      "cameras",
+      "security",
       "switches",
       "openings",
-      "satellites",
       "sensors",
       "locks",
-      "alarms",
       "vacuums",
     ]);
     assert.equal(collapsedDotSlots([]).includes("climate"), false);
@@ -3396,18 +3393,16 @@ describe("climate subtitle", () => {
     assert.equal(collapsedDotSlots([]).includes("scripts"), false);
     assert.equal(collapsedDotSlots([]).includes("helpers"), false);
     assert.equal(collapsedDotSlots([]).includes("automations"), false);
-    for (const id of ["climate", "occupancy", "sensors", "locks", "alarms", "vacuums", "buttons", "scenes", "scripts", "helpers", "automations"]) {
+    for (const id of ["climate", "occupancy", "sensors", "locks", "security", "vacuums", "buttons", "scenes", "scripts", "helpers", "automations"]) {
       assert.equal((ROLLUP_ORDER as readonly string[]).includes(id), true, id);
     }
     assert.deepEqual(collapsedDotSlots(["media"]), [
       "lights",
-      "cameras",
+      "security",
       "switches",
       "openings",
-      "satellites",
       "sensors",
       "locks",
-      "alarms",
       "vacuums",
     ]);
   });
@@ -3888,17 +3883,17 @@ describe("cameras", () => {
 
   it("fills the cameras dot for recording or streaming and leaves an idle camera hollow", () => {
     const slots = collapsedDotSlots([]);
-    assert.equal(slots[slots.indexOf("media") + 1], "cameras");
+    assert.equal(slots[slots.indexOf("media") + 1], "security");
     assert.equal(slots.includes("climate"), false);
     assert.equal(slots.includes("helpers"), false);
     assert.equal(slots.includes("automations"), false);
-    assert.equal(sectionIcon("cameras"), "mdi:video");
-    assert.equal(sectionTitle("cameras"), "Cameras");
+    assert.equal(sectionIcon("security"), "mdi:shield-home");
+    assert.equal(sectionTitle("security"), "Security");
 
     const idleSections = { ...emptySections(), cameras: [webcam] };
     const idleStates = { [webcam]: state(webcam, "idle", { friendly_name: "Webcam" }) };
     const idle = sectionRollups(idleSections, idleStates);
-    assert.equal(rollupLabel(idle[0]!), "Cameras 0/1 On");
+    assert.equal(rollupLabel(idle[0]!), "Security 0/1 On");
     const idleButton = buildButtonConfig({
       areaId: "office_of_drew",
       name: "Man Cave",
@@ -3908,13 +3903,13 @@ describe("cameras", () => {
       dotSlots: slots,
     });
     const idleDots = idleButton.sub_button as Array<{ css_class: string; icon: string }>;
-    assert.equal(idleDots[slots.indexOf("cameras")]?.css_class, "area-dot-cameras-off");
-    assert.equal(idleDots[slots.indexOf("cameras")]?.icon, "mdi:video");
-    assert.match(String(idleButton.styles), /area-dot-cameras-off \{[^}]*box-shadow: inset 0 0 0 1\.5px rgb\(244, 67, 54\)/);
+    assert.equal(idleDots[slots.indexOf("security")]?.css_class, "area-dot-security-off");
+    assert.equal(idleDots[slots.indexOf("security")]?.icon, "mdi:shield-home");
+    assert.match(String(idleButton.styles), /area-dot-security-off \{[^}]*box-shadow: inset 0 0 0 1\.5px rgb\(229, 57, 53\)/);
 
     for (const value of ["streaming", "recording"]) {
       const live = sectionRollups(idleSections, { [webcam]: state(webcam, value, { friendly_name: "Webcam" }) });
-      assert.equal(rollupLabel(live[0]!), "Cameras 1/1 On", value);
+      assert.equal(rollupLabel(live[0]!), "Security 1/1 On", value);
       assert.equal(live[0]?.active, 1, value);
     }
 
@@ -3925,7 +3920,7 @@ describe("cameras", () => {
         "camera.door": state("camera.door", "recording", { friendly_name: "Door Camera" }),
       },
     );
-    assert.equal(rollupLabel(mixed[0]!), "Cameras 1/2 On");
+    assert.equal(rollupLabel(mixed[0]!), "Security 1/2 On");
     const mixedButton = buildButtonConfig({
       areaId: "office_of_drew",
       name: "Man Cave",
@@ -3938,7 +3933,7 @@ describe("cameras", () => {
       dotSlots: slots,
     });
     const mixedDots = mixedButton.sub_button as Array<{ css_class: string }>;
-    assert.equal(mixedDots[slots.indexOf("cameras")]?.css_class, "area-dot-cameras-on");
+    assert.equal(mixedDots[slots.indexOf("security")]?.css_class, "area-dot-security-on");
 
     const absent = buildButtonConfig({
       areaId: "office_of_drew",
@@ -3948,11 +3943,11 @@ describe("cameras", () => {
       dotSlots: slots,
     });
     const absentDots = absent.sub_button as Array<{ css_class: string; show_icon?: boolean }>;
-    assert.equal(absentDots[slots.indexOf("cameras")]?.css_class, "area-dot-cameras-empty");
-    assert.equal(absentDots[slots.indexOf("cameras")]?.show_icon, false);
+    assert.equal(absentDots[slots.indexOf("security")]?.css_class, "area-dot-security-empty");
+    assert.equal(absentDots[slots.indexOf("security")]?.show_icon, false);
     assert.match(
       String(absent.styles),
-      /\.bubble-sub-button\.area-dot-cameras-empty \{[^}]*box-shadow: inset 0 0 0 1\.5px rgb\(244, 67, 54\) !important/,
+      /\.bubble-sub-button\.area-dot-security-empty \{[^}]*box-shadow: inset 0 0 0 1\.5px rgb\(229, 57, 53\) !important/,
     );
   });
 
@@ -4001,7 +3996,7 @@ describe("cameras", () => {
       "Man Cave",
     );
     const titles = cards.filter((card) => card.title).map((card) => card.title);
-    assert.deepEqual(titles, ["Status", "Media players", "Cameras"]);
+    assert.deepEqual(titles, ["Status", "Media", "Security"]);
     const camera = cards.find((card) => card.entity === webcam);
     assert.equal(camera?.type, "picture-entity");
     assert.equal(camera?.camera_image, webcam);
@@ -4030,27 +4025,27 @@ describe("cameras", () => {
     const withCamera = { ...emptySections(), cameras: [webcam] };
     const without = emptySections();
     const kept = ROLLUP_ORDER.filter((id) => [withCamera, without].every((section) => !sectionHasEntities(id, section)));
-    assert.equal(kept.includes("cameras"), false);
+    assert.equal(kept.includes("security"), false);
     const slots = collapsedDotSlots(kept);
-    assert.equal(slots.includes("cameras"), true);
+    assert.equal(slots.includes("security"), true);
     const hidden = ROLLUP_ORDER.filter((id) => [without, emptySections()].every((section) => !sectionHasEntities(id, section)));
-    assert.equal(hidden.includes("cameras"), true);
-    assert.equal(collapsedDotSlots(hidden).includes("cameras"), false);
+    assert.equal(hidden.includes("security"), true);
+    assert.equal(collapsedDotSlots(hidden).includes("security"), false);
 
     const idle = sectionRollups(withCamera, { [webcam]: state(webcam, "idle", { friendly_name: "Webcam" }) });
     const live = sectionRollups(
       { ...emptySections(), cameras: ["camera.door"] },
       { "camera.door": state("camera.door", "streaming", { friendly_name: "Door Camera" }) },
     );
-    const dots = floorDotRow(["cameras"], [idle, live, []]);
+    const dots = floorDotRow(["security"], [idle, live, []]);
     assert.equal(dots[0]?.state, "on");
-    assert.equal(dots[0]?.label, "Cameras 1/2 On");
-    assert.equal(dots[0]?.icon, "mdi:video");
-    const hollow = floorDotRow(["cameras"], [idle]);
+    assert.equal(dots[0]?.label, "Security 1/2 On");
+    assert.equal(dots[0]?.icon, "mdi:shield-home");
+    const hollow = floorDotRow(["security"], [idle]);
     assert.equal(hollow[0]?.state, "off");
     assert.equal(hollow[0]?.background, "transparent");
-    assert.equal(hollow[0]?.ring, "rgb(244, 67, 54)");
-    const missing = floorDotRow(["cameras"], [[]]);
+    assert.equal(hollow[0]?.ring, "rgb(229, 57, 53)");
+    const missing = floorDotRow(["security"], [[]]);
     assert.equal(missing[0]?.state, "empty");
     assert.equal(missing[0]?.label, null);
   });

@@ -1129,7 +1129,7 @@ function appendSatelliteMediaPlayers(
 
 /**
  * Kiosk Satellite Card shows Now Playing whenever the paired player exists.
- * That player is already on the satellite card, so it is not also a Media players row.
+ * That player is already on the satellite card, so it is not also a Media row.
  * A satellite with no device stays on the template row, and its player stays listed.
  */
 function dropPlayersShownOnKioskCard(

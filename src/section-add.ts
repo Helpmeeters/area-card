@@ -1,5 +1,5 @@
 import { navigateHomeAssistant } from "./automation-edit";
-import { sectionColor, sectionIcon, type RollupId } from "./rollups";
+import { sectionColor, sectionIcon } from "./rollups";
 import type { AreaSections } from "./sections";
 import { BUBBLE_CARDS_GRID, popupTopCells } from "./tags";
 
@@ -54,7 +54,7 @@ export function sectionAddChipLabel(section: CreatableSectionId): string {
 /** Creatable sections with no entities that are not listed in hide_sections. */
 export function emptyCreatableSections(
   sections: AreaSections | undefined,
-  hideSections: readonly RollupId[] = [],
+  hideSections: readonly string[] = [],
 ): CreatableSectionId[] {
   if (!sections) return [];
   const hidden = new Set(hideSections);

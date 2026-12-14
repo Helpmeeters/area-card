@@ -543,14 +543,14 @@ describe("alarm popup rendering", () => {
       | { chips: Array<{ content: string; icon: string }> }
       | undefined;
     assert.ok(chipsCard);
-    assert.equal(chipsCard.chips.some((c) => c.content === "Alarms 0/1 Armed"), true);
+    assert.equal(chipsCard.chips.some((c) => c.content === "Security 0/1 Armed"), true);
     assert.equal(chipsCard.chips.some((c) => c.content === "2 Alarm Alerts"), true);
 
-    const alarmSection = sectionPopupCards("alarms", sections, hass.states!, "Front Entry", new Set(), {
+    const alarmSection = sectionPopupCards("security", sections, hass.states!, "Front Entry", new Set(), {
       literalState: true,
       viewportWidth: 900,
     });
-    assert.equal(alarmSection[0].title, "Alarms");
+    assert.equal(alarmSection[0].title, "Security");
 
     const body = alarmSection.slice(1);
 
@@ -651,7 +651,7 @@ describe("alarm popup rendering", () => {
       { device_class: "problem", friendly_name: "Panel Malfunction" },
     );
     const sections = classifyArea(hass, "front_door");
-    const cards = sectionPopupCards("alarms", sections, hass.states!, "Front Entry", new Set(), {
+    const cards = sectionPopupCards("security", sections, hass.states!, "Front Entry", new Set(), {
       literalState: true,
       viewportWidth: 900,
     });
@@ -685,7 +685,7 @@ describe("alarm popup rendering", () => {
     const hass = liveFrontEntryFixture();
     const sections = classifyArea(hass, "front_door");
     const noPanelSections = { ...sections, alarms: [], alarmPanelTroubles: undefined };
-    const cards = sectionPopupCards("alarms", noPanelSections, hass.states!, "Front Entry", new Set(), {
+    const cards = sectionPopupCards("security", noPanelSections, hass.states!, "Front Entry", new Set(), {
       literalState: true,
       viewportWidth: 900,
     });
@@ -705,10 +705,10 @@ describe("alarm rollups, dots, tooltips, hide_sections, floor rollup, and pin vi
       "alarm_control_panel.garage": state("alarm_control_panel.garage", "disarmed"),
     };
     const rollups = sectionRollups(sections, armedStates);
-    const alarmRollup = rollups.find((r) => r.id === "alarms");
+    const alarmRollup = rollups.find((r) => r.id === "security");
     assert.ok(alarmRollup);
-    assert.equal(rollupLabel(alarmRollup), "Alarms 1/2 Armed");
-    assert.equal(dotTooltipLabel("bubble-sub-button area-dot-alarms-on", rollups), "Alarms 1/2 Armed");
+    assert.equal(rollupLabel(alarmRollup), "Security 1/2 Armed");
+    assert.equal(dotTooltipLabel("bubble-sub-button area-dot-security-on", rollups), "Security 1/2 Armed");
 
     const slots = collapsedDotSlots([]);
     const btn = buildButtonConfig({
@@ -720,7 +720,7 @@ describe("alarm rollups, dots, tooltips, hide_sections, floor rollup, and pin vi
       dotSlots: slots,
     });
     const dots = btn.sub_button as Array<{ css_class: string }>;
-    assert.equal(dots[slots.indexOf("alarms")]?.css_class, "area-dot-alarms-on");
+    assert.equal(dots[slots.indexOf("security")]?.css_class, "area-dot-security-on");
 
     // All disarmed -> hollow dot
     const disarmedStates = {
@@ -736,7 +736,7 @@ describe("alarm rollups, dots, tooltips, hide_sections, floor rollup, and pin vi
       dotSlots: slots,
     });
     const offDots = offBtn.sub_button as Array<{ css_class: string }>;
-    assert.equal(offDots[slots.indexOf("alarms")]?.css_class, "area-dot-alarms-off");
+    assert.equal(offDots[slots.indexOf("security")]?.css_class, "area-dot-security-off");
 
     // Floor rollup aggregates across areas
     const floorDots = floorDotRow(slots, [
@@ -745,36 +745,36 @@ describe("alarm rollups, dots, tooltips, hide_sections, floor rollup, and pin vi
         "alarm_control_panel.barn": state("alarm_control_panel.barn", "triggered"),
       }),
     ]);
-    const floorAlarm = floorDots.find((d) => d.id === "alarms");
+    const floorAlarm = floorDots.find((d) => d.id === "security");
     assert.equal(floorAlarm?.state, "on");
-    assert.equal(floorAlarm?.label, "Alarms 2/3 Armed");
+    assert.equal(floorAlarm?.label, "Security 2/3 Armed");
   });
 
   it("supports hide_sections, dot tooltips, entity order, and while-on pinning for alarms", () => {
-    assert.equal(sectionTitle("alarms"), "Alarms");
+    assert.equal(sectionTitle("security"), "Security");
     assert.deepEqual(parseHideSections(["alarms"]), ["alarms"]);
-    assert.equal(collapsedDotSlots(["alarms"]).includes("alarms"), false);
+    assert.equal(collapsedDotSlots(["security"]).includes("security"), false);
 
     const hass = liveFrontEntryFixture();
     const sections = classifyArea(hass, "front_door");
-    assert.equal(sectionHasEntities("alarms", sections), true);
+    assert.equal(sectionHasEntities("security", sections), true);
 
     const hidden = withoutSections(sections, ["alarms"]);
-    assert.equal(sectionHasEntities("alarms", hidden), false);
+    assert.equal(sectionHasEntities("security", hidden), false);
     assert.deepEqual(hidden.alarms, []);
     assert.equal(hidden.alarmSystems, undefined);
     assert.equal(hidden.alarmKeypads, undefined);
     assert.equal(hidden.alarmPanelTroubles, undefined);
 
     // Dot tooltip cards
-    const tip = sectionTooltipCards("alarms", {
+    const tip = sectionTooltipCards("security", {
       sections,
       states: hass.states!,
       roomName: "Front Entry",
       literalState: true,
     });
     assert.ok(tip && tip.length > 1);
-    assert.equal(tip[0].title, "Alarms");
+    assert.equal(tip[0].title, "Security");
 
     // Entity ordering
     const scopeMap = entityScopeMap(sections);
@@ -813,9 +813,9 @@ describe("alarm rollups, dots, tooltips, hide_sections, floor rollup, and pin vi
       },
     };
     const sections = classifyArea(hass, "hall");
-    assert.equal(sectionHasEntities("alarms", sections), true);
+    assert.equal(sectionHasEntities("security", sections), true);
     const rollups = sectionRollups(sections, hass.states!);
-    const alarmRollup = rollups.find((r) => r.id === "alarms");
+    const alarmRollup = rollups.find((r) => r.id === "security");
     assert.equal(alarmRollup?.dotOnly, true);
   });
 });
@@ -1015,7 +1015,7 @@ describe("Alarmo card integration", () => {
     // Without alarmo-card registered -> both panels use our area-card-alarm-panel
     withCustomElements(new Set(), () => {
       assert.equal(alarmoCardType(), undefined);
-      const cards = sectionPopupCards("alarms", sections, hass.states!, "Front Entry", new Set(), {
+      const cards = sectionPopupCards("security", sections, hass.states!, "Front Entry", new Set(), {
         literalState: true,
         viewportWidth: 900,
       }).slice(1);
@@ -1028,7 +1028,7 @@ describe("Alarmo card integration", () => {
     // With alarmo-card registered -> Alarmo uses custom:alarmo-card, non-Alarmo keeps area-card-alarm-panel
     withCustomElements(new Set([ALARMO_CARD_TAG]), () => {
       assert.equal(alarmoCardType(), "custom:alarmo-card");
-      const cards = sectionPopupCards("alarms", sections, hass.states!, "Front Entry", new Set(), {
+      const cards = sectionPopupCards("security", sections, hass.states!, "Front Entry", new Set(), {
         literalState: true,
         viewportWidth: 900,
       }).slice(1);
@@ -1062,7 +1062,7 @@ describe("Alarmo card integration", () => {
     };
 
     withCustomElements(new Set([ALARMO_CARD_TAG]), () => {
-      const cards = sectionPopupCards("alarms", mixed, states, "Front Entry", new Set(), {
+      const cards = sectionPopupCards("security", mixed, states, "Front Entry", new Set(), {
         literalState: true,
         viewportWidth: 900,
       }).slice(1);

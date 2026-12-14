@@ -21,6 +21,19 @@ interface SectionTitleElement extends HTMLElement {
   setConfig?: (config: Record<string, unknown>) => void;
 }
 
+/** Picture-entity cameras, including rows wrapped around a camera card. */
+export function isCameraSectionCard(card: Record<string, unknown>): boolean {
+  let current: unknown = card;
+  const seen = new Set<unknown>();
+  while (current && typeof current === "object" && !Array.isArray(current) && !seen.has(current)) {
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    if (record.type === "picture-entity" || typeof record.camera_image === "string") return true;
+    current = record.card;
+  }
+  return false;
+}
+
 function columnSpanOf(card: Record<string, unknown>): number {
   const grid = card.grid_options;
   if (grid && typeof grid === "object" && !Array.isArray(grid)) {
@@ -116,7 +129,8 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
       else delete this.dataset.section;
       if (columns >= 12) this.dataset.fullWidth = "1";
       else delete this.dataset.fullWidth;
-      if (section === "cameras" && cards.length > 1) this.dataset.multiCamera = "1";
+      const cameraCount = cards.filter((card) => isCameraSectionCard(card)).length;
+      if (section === "security" && cameraCount > 1) this.dataset.multiCamera = "1";
       else delete this.dataset.multiCamera;
 
       if (this.surfaceEl) {
@@ -171,6 +185,8 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
         cell.style.setProperty("--column-size", String(span));
         if (span >= 12) cell.classList.add("full-width");
         else cell.classList.remove("full-width");
+        if (isCameraSectionCard(cardConfig)) cell.dataset.camera = "1";
+        else delete cell.dataset.camera;
 
         if (this._hass) huiCard.hass = this._hass;
         if (this.cellKeys[i] !== key) {

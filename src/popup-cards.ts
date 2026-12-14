@@ -105,14 +105,12 @@ export const POPUP_SECTION_ORDER = [
   "climate",
   "lights",
   "media",
-  "cameras",
+  "security",
   "switches",
   "occupancy",
   "openings",
-  "satellites",
   "sensors",
   "locks",
-  "alarms",
   "vacuums",
   "buttons",
   "scenes",
@@ -125,12 +123,12 @@ export type PopupSectionId = (typeof POPUP_SECTION_ORDER)[number];
 
 /**
  * Full-width (12-col) room-page bands: `status` is always a full-width top strip,
- * and `cameras` spans full width when showing multiple cameras side-by-side.
- * Single-camera and all other sections flow into the responsive column layout.
+ * and `security` spans full width when showing multiple cameras side-by-side.
+ * A single camera, alarms alone, and every other section flow into the column layout.
  */
-export function sectionCardColumns(id: PopupSectionId, itemCount?: number): 6 | 12 {
+export function sectionCardColumns(id: PopupSectionId, cameraCount = 0): 6 | 12 {
   if (id === "status") return 12;
-  if (id === "cameras") return itemCount === undefined || itemCount > 1 ? 12 : 6;
+  if (id === "security" && cameraCount > 1) return 12;
   return 6;
 }
 
@@ -155,7 +153,7 @@ export function buildRoomPageCards(
       icon: heading.icon,
       color: heading.color,
       cards: body,
-      grid_options: { columns: sectionCardColumns(id, body.length) },
+      grid_options: { columns: sectionCardColumns(id, id === "security" ? sections.cameras.length : 0) },
     });
   }
   return cards;
@@ -348,7 +346,7 @@ function sectionBody(
     case "media": {
       const bermudaMusicType = bermudaMusicCardType();
       const bermudaMusicSet = bermudaMusicType ? new Set(sections.bermudaMusicPlayers ?? []) : new Set<string>();
-      return sections.mediaPlayers.map((entity) => {
+      const players = sections.mediaPlayers.map((entity) => {
         const card =
           bermudaMusicType && bermudaMusicSet.has(entity)
             ? {
@@ -368,20 +366,25 @@ function sectionBody(
               );
         return withDeviceSensors(card, sections.deviceSensors?.[entity], states, roomName, entity);
       });
+      const satellites = sections.satellites.map((item) => satelliteCard(item, states, roomName, rows));
+      return [...players, ...satellites];
     }
-    case "cameras":
-      return sections.cameras.map((entity) =>
-        withDeviceSensors(
-          withCameraDetections(
-            cameraCard(entity, states, roomName),
-            sections.cameraDetections?.[entity],
+    case "security":
+      return [
+        ...alarmCards(sections, states, roomName, rows),
+        ...sections.cameras.map((entity) =>
+          withDeviceSensors(
+            withCameraDetections(
+              cameraCard(entity, states, roomName),
+              sections.cameraDetections?.[entity],
+            ),
+            sections.deviceSensors?.[entity],
+            states,
+            roomName,
+            entity,
           ),
-          sections.deviceSensors?.[entity],
-          states,
-          roomName,
-          entity,
         ),
-      );
+      ];
     case "switches":
       return sections.switches.map((entity) =>
         withDeviceSensors(
@@ -437,16 +440,12 @@ function sectionBody(
           : entityCard(entity, states, roomName, rows, {}, absorbed);
         return withDeviceSensors(card, absorbed, states, roomName, entity);
       });
-    case "satellites":
-      return sections.satellites.map((item) => satelliteCard(item, states, roomName, rows));
     case "sensors":
       return sensorCards(sections, states, roomName, rows);
     case "locks":
       return sections.locks.map((entity) =>
         withDeviceSensors(lockCard(entity, states, roomName), sections.deviceSensors?.[entity], states, roomName, entity),
       );
-    case "alarms":
-      return alarmCards(sections, states, roomName, rows);
     case "vacuums":
       return sections.vacuums.map((entity) =>
         withDeviceSensors(vacuumCard(entity, states, roomName), sections.deviceSensors?.[entity], states, roomName, entity),

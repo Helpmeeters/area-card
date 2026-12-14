@@ -5,7 +5,7 @@ import { parseInstanceId } from "./instance-scope";
 import { averageLightColor, type RgbColor } from "./light-tint";
 import { buildPopupConfig } from "./popup-cards";
 import { areaPresenceBadge } from "./presence";
-import { collapsedDotSlots, parseHideSections, ROLLUP_ORDER, sectionRollups, sectionTitle, withoutSections, type RollupId, type SectionRollup } from "./rollups";
+import { collapsedDotSlots, parseHideSections, ROLLUP_ORDER, sectionRollups, sectionTitle, withoutSections, type HideSectionId, type RollupId, type SectionRollup } from "./rollups";
 import { applyChipPins, areaDisplay, classifyArea, type AreaSections, type ClassifierHass, type EntityState } from "./sections";
 import type { ThermostatCardChoice } from "./thermostat-card";
 
@@ -52,7 +52,7 @@ const DEMO_ENTITY_IDS = new Set<string>(Object.values(DEMO_ENTITIES));
 export interface ParsedAreaConfig {
   area: string;
   type: typeof BUBBLE_SHARED_STACK_TYPE;
-  hide_sections: RollupId[];
+  hide_sections: HideSectionId[];
   demo: boolean;
   show_bermuda: boolean;
   instance_id?: string;

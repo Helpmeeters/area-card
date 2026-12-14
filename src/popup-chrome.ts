@@ -1,5 +1,6 @@
 import type { PresenceBadge } from "./button-config";
 import type { AreaIdentitySummary } from "./frigate-identity";
+import { isCameraSectionCard } from "./section-card";
 import {
   BUBBLE_CARDS_GRID,
   PAGE_COLUMN_CLASS,
@@ -352,7 +353,7 @@ export function roomPageGridStyles(): string {
     "  cursor: pointer;",
     "}",
     `@media (min-width: ${ROOM_PAGE_WIDE_BREAKPOINT}px) {`,
-    `  .area-card-section-card[data-section="cameras"][data-multi-camera="1"] .${SECTION_GRID_CLASS} > .card {`,
+    `  .area-card-section-card[data-section="security"][data-multi-camera="1"] .${SECTION_GRID_CLASS} > .card[data-camera="1"] {`,
     "    grid-column: span 6;",
     "  }",
     "}",
@@ -416,8 +417,14 @@ function sectionCardMeta(cell: Element): {
   const cardCount = Array.isArray(cfg?.cards)
     ? cfg.cards.length
     : sectionEl?.querySelectorAll(`.${SECTION_GRID_CLASS} > .card`).length ?? 0;
+  const cameraCount = Array.isArray(cfg?.cards)
+    ? cfg.cards.filter(
+        (card): card is Record<string, unknown> =>
+          Boolean(card) && typeof card === "object" && !Array.isArray(card) && isCameraSectionCard(card),
+      ).length
+    : sectionEl?.querySelectorAll(`.${SECTION_GRID_CLASS} > .card[data-camera="1"]`).length ?? 0;
   const multiCamera =
-    sectionEl?.dataset?.multiCamera === "1" || (section === "cameras" && cardCount > 1);
+    sectionEl?.dataset?.multiCamera === "1" || (section === "security" && cameraCount > 1);
   const estimatedRows =
     typeof sectionEl?.getCardSize === "function"
       ? sectionEl.getCardSize()

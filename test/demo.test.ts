@@ -21,13 +21,11 @@ import { areaHash, mushroomCardType, SECTION_CARD_TYPE } from "../src/tags";
 const DOT_ORDER = [
   "lights",
   "media",
-  "cameras",
+  "security",
   "switches",
   "openings",
-  "satellites",
   "sensors",
   "locks",
-  "alarms",
   "vacuums",
 ] as const;
 
@@ -35,15 +33,13 @@ const POPUP_TITLES = [
   "Status",
   "Climate",
   "Lights",
-  "Media players",
-  "Cameras",
+  "Media",
+  "Security",
   "Switches",
   "Occupancy",
   "Entries",
-  "Satellites",
   "Other Sensors",
   "Locks",
-  "Alarms",
   "Vacuums",
   "Buttons",
   "Scenes",
@@ -158,13 +154,11 @@ describe("demo config", () => {
       [
         "area-dot-lights-on",
         "area-dot-media-on",
-        "area-dot-cameras-off",
+        "area-dot-security-on",
         "area-dot-switches-on",
         "area-dot-openings-off",
-        "area-dot-satellites-off",
         "area-dot-sensors-on",
         "area-dot-locks-on",
-        "area-dot-alarms-on",
         "area-dot-vacuums-on",
       ],
     );
@@ -224,7 +218,8 @@ describe("demo config", () => {
     const view = presentArea(parseAreaConfig({ demo: true, hide_sections: ["cameras"] }), {});
     assert.deepEqual(view.content.sections.cameras, [DEMO_ENTITIES.camera]);
     assert.deepEqual(view.sections.cameras, []);
-    assert.equal(sectionHasEntities("cameras", view.sections), false);
+    assert.deepEqual(view.sections.cameras, []);
+    assert.equal(sectionHasEntities("security", view.sections), true);
     assert.equal(sectionHasEntities("lights", view.sections), true);
     const sub = view.button.sub_button as { css_class: string }[];
     assert.equal(sub.some((item) => item.css_class.includes("cameras")), false);

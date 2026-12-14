@@ -4,16 +4,14 @@ export const ROLLUP_ORDER = [
   "climate",
   "lights",
   "media",
-  "cameras",
+  "security",
   "switches",
   "occupancy",
   "openings",
-  "satellites",
   "helpers",
   "automations",
   "sensors",
   "locks",
-  "alarms",
   "vacuums",
   "buttons",
   "scenes",
@@ -22,6 +20,15 @@ export const ROLLUP_ORDER = [
 
 export type RollupId = (typeof ROLLUP_ORDER)[number];
 
+/**
+ * `hide_sections` ids. `cameras` and `alarms` still hide only that part of
+ * Security. `satellites` still hides only satellites inside Media.
+ * `security` hides cameras and alarms together. `media` hides players and satellites.
+ */
+export const HIDE_SECTION_IDS = [...ROLLUP_ORDER, "cameras", "alarms", "satellites"] as const;
+
+export type HideSectionId = (typeof HIDE_SECTION_IDS)[number];
+
 export function emptyRollupDotClass(id: RollupId): string {
   return `area-dot-${id}-empty`;
 }
@@ -29,7 +36,7 @@ export function emptyRollupDotClass(id: RollupId): string {
 /** Collapsed button and floor-header dots. These sections stay in the popup and off the dot row. */
 const NO_DOT = new Set<RollupId>(["climate", "occupancy", "helpers", "automations", "buttons", "scenes", "scripts"]);
 
-export function collapsedDotSlots(hide: readonly RollupId[]): RollupId[] {
+export function collapsedDotSlots(hide: readonly HideSectionId[]): RollupId[] {
   return ROLLUP_ORDER.filter((id) => !NO_DOT.has(id) && !hide.includes(id));
 }
 
@@ -47,6 +54,12 @@ export interface SectionRollup {
   disabled?: number;
   /** Present on the dot row even when there are no on/off entities for a status chip. */
   dotOnly?: boolean;
+  /** Armed alarm panels inside Security, kept separate from camera activity. */
+  alarmActive?: number;
+  alarmTotal?: number;
+  /** Recording or streaming cameras inside Security. */
+  cameraActive?: number;
+  cameraTotal?: number;
   word: "On" | "Open" | "Unlocked" | "Armed" | "Cleaning";
 }
 
@@ -73,17 +86,17 @@ const META: Record<RollupId, Omit<SectionRollup, "id" | "active" | "total">> = {
     word: "On",
   },
   media: {
-    title: "Media players",
+    title: "Media",
     icon: "mdi:play-circle",
     iconColor: "purple",
     color: "rgb(146, 107, 199)",
     word: "On",
   },
-  cameras: {
-    title: "Cameras",
-    icon: "mdi:video",
+  security: {
+    title: "Security",
+    icon: "mdi:shield-home",
     iconColor: "red",
-    color: "rgb(244, 67, 54)",
+    color: "rgb(229, 57, 53)",
     word: "On",
   },
   switches: {
@@ -106,13 +119,6 @@ const META: Record<RollupId, Omit<SectionRollup, "id" | "active" | "total">> = {
     iconColor: "blue",
     color: "rgb(33, 150, 243)",
     word: "Open",
-  },
-  satellites: {
-    title: "Satellites",
-    icon: "mdi:tablet-dashboard",
-    iconColor: "indigo",
-    color: "rgb(63, 81, 181)",
-    word: "On",
   },
   helpers: {
     title: "Helpers",
@@ -141,13 +147,6 @@ const META: Record<RollupId, Omit<SectionRollup, "id" | "active" | "total">> = {
     iconColor: "deep-orange",
     color: "rgb(255, 87, 34)",
     word: "Unlocked",
-  },
-  alarms: {
-    title: "Alarms",
-    icon: "mdi:shield-home",
-    iconColor: "red",
-    color: "rgb(229, 57, 53)",
-    word: "Armed",
   },
   vacuums: {
     title: "Vacuums",
@@ -193,8 +192,36 @@ export function sectionRollups(
   const climate = sections.climate.filter(isOnOffEntity);
   add("climate", countActive(climate, states, isOn), climate.length);
   add("lights", countActive(sections.lights, states, isOn), sections.lights.length);
-  add("media", countActive(sections.mediaPlayers, states, isMediaOn), sections.mediaPlayers.length);
-  add("cameras", countActive(sections.cameras, states, isCameraActive), sections.cameras.length);
+  let satellitesOn = 0;
+  for (const item of sections.satellites) {
+    const alarm = item.alarmEntityId ? states[item.alarmEntityId]?.state : undefined;
+    const led = item.ledEntityId ? states[item.ledEntityId]?.state : undefined;
+    if (alarm === "on" || (alarm !== "on" && led === "on")) satellitesOn += 1;
+  }
+  add(
+    "media",
+    countActive(sections.mediaPlayers, states, isMediaOn) + satellitesOn,
+    sections.mediaPlayers.length + sections.satellites.length,
+  );
+  const alarmTotal = sections.alarms.length;
+  const alarmActive = alarmTotal > 0 ? countActive(sections.alarms, states, isAlarmActive) : 0;
+  const cameraTotal = sections.cameras.length;
+  const cameraActive = countActive(sections.cameras, states, isCameraActive);
+  const securityTotal = alarmTotal + cameraTotal;
+  if (securityTotal > 0) {
+    rollups.push({
+      id: "security",
+      ...META.security,
+      active: alarmActive + cameraActive,
+      total: securityTotal,
+      alarmActive,
+      alarmTotal,
+      cameraActive,
+      cameraTotal,
+    });
+  } else if ((sections.alarmSystems?.length ?? 0) > 0 || (sections.alarmKeypads?.length ?? 0) > 0) {
+    rollups.push({ id: "security", ...META.security, active: 0, total: 0, dotOnly: true });
+  }
   add("switches", countActive(sections.switches, states, isOn), sections.switches.length);
   add(
     "occupancy",
@@ -206,14 +233,6 @@ export function sectionRollups(
     sections.occupancy.length,
   );
   add("openings", countActive(sections.openings, states, isOpeningActive), sections.openings.length);
-
-  let satellitesOn = 0;
-  for (const item of sections.satellites) {
-    const alarm = item.alarmEntityId ? states[item.alarmEntityId]?.state : undefined;
-    const led = item.ledEntityId ? states[item.ledEntityId]?.state : undefined;
-    if (alarm === "on" || (alarm !== "on" && led === "on")) satellitesOn += 1;
-  }
-  add("satellites", satellitesOn, sections.satellites.length);
 
   const helpers = sections.helpers.filter(isOnOffEntity);
   add("helpers", countActive(helpers, states, isOn), helpers.length);
@@ -229,11 +248,6 @@ export function sectionRollups(
     rollups.push({ id: "sensors", ...META.sensors, active: 0, total: 0, dotOnly: true });
   }
   add("locks", countActive(sections.locks, states, isLockActive), sections.locks.length);
-  if (sections.alarms.length > 0) {
-    add("alarms", countActive(sections.alarms, states, isAlarmActive), sections.alarms.length);
-  } else if ((sections.alarmSystems?.length ?? 0) > 0 || (sections.alarmKeypads?.length ?? 0) > 0) {
-    rollups.push({ id: "alarms", ...META.alarms, active: 0, total: 0, dotOnly: true });
-  }
   add("vacuums", countActive(sections.vacuums, states, isVacuumActive), sections.vacuums.length);
   add("buttons", countActive(sections.buttons, states, isOn), sections.buttons.length);
   add("scenes", countActive(sections.scenes, states, isOn), sections.scenes.length);
@@ -266,6 +280,12 @@ export function iconInk(color: string): string {
 
 export function rollupLabel(rollup: SectionRollup): string {
   if (rollup.dotOnly) return rollup.title;
+  if (rollup.id === "security") {
+    const parts: string[] = [];
+    if ((rollup.alarmTotal ?? 0) > 0) parts.push(`${rollup.alarmActive ?? 0}/${rollup.alarmTotal} Armed`);
+    if ((rollup.cameraTotal ?? 0) > 0) parts.push(`${rollup.cameraActive ?? 0}/${rollup.cameraTotal} On`);
+    if (parts.length > 0) return `${rollup.title} ${parts.join(", ")}`;
+  }
   if (rollup.id === "automations") {
     const disabled = rollup.disabled ?? 0;
     const off = rollup.off ?? Math.max(0, rollup.total - rollup.active - disabled);
@@ -298,15 +318,19 @@ function isRollupId(value: string): value is RollupId {
   return (ROLLUP_ORDER as readonly string[]).includes(value);
 }
 
-export function parseHideSections(value: unknown): RollupId[] {
+function isHideSectionId(value: string): value is HideSectionId {
+  return (HIDE_SECTION_IDS as readonly string[]).includes(value);
+}
+
+export function parseHideSections(value: unknown): HideSectionId[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new Error("hide_sections must be a list");
-  const result: RollupId[] = [];
+  const result: HideSectionId[] = [];
   for (const item of value) {
-    if (typeof item !== "string" || !isRollupId(item)) {
+    if (typeof item !== "string" || !isHideSectionId(item)) {
       throw new Error(`Unknown section: ${String(item)}`);
     }
-    result.push(item);
+    if (!result.includes(item)) result.push(item);
   }
   return result;
 }
@@ -316,23 +340,23 @@ export function sectionHasEntities(id: RollupId, sections: AreaSections): boolea
     case "climate": return sections.climate.length > 0;
     case "lights":
       return sections.lights.length > 0 || (sections.adaptiveLighting?.length ?? 0) > 0;
-    case "media": return sections.mediaPlayers.length > 0;
-    case "cameras": return sections.cameras.length > 0;
-    case "switches": return sections.switches.length > 0;
-    case "occupancy":
-      return sections.occupancy.length > 0 || (sections.bermuda?.length ?? 0) > 0;
-    case "openings": return sections.openings.length > 0;
-    case "satellites": return sections.satellites.length > 0;
-    case "helpers": return sections.helpers.length > 0 || sections.selects.length > 0;
-    case "automations": return sections.automations.length > 0;
-    case "sensors": return sections.sensors.length > 0;
-    case "locks": return sections.locks.length > 0;
-    case "alarms":
+    case "media":
+      return sections.mediaPlayers.length > 0 || sections.satellites.length > 0;
+    case "security":
       return (
+        sections.cameras.length > 0 ||
         sections.alarms.length > 0 ||
         (sections.alarmSystems?.length ?? 0) > 0 ||
         (sections.alarmKeypads?.length ?? 0) > 0
       );
+    case "switches": return sections.switches.length > 0;
+    case "occupancy":
+      return sections.occupancy.length > 0 || (sections.bermuda?.length ?? 0) > 0;
+    case "openings": return sections.openings.length > 0;
+    case "helpers": return sections.helpers.length > 0 || sections.selects.length > 0;
+    case "automations": return sections.automations.length > 0;
+    case "sensors": return sections.sensors.length > 0;
+    case "locks": return sections.locks.length > 0;
     case "vacuums": return sections.vacuums.length > 0;
     case "buttons": return sections.buttons.length > 0;
     case "scenes": return sections.scenes.length > 0;
@@ -340,7 +364,7 @@ export function sectionHasEntities(id: RollupId, sections: AreaSections): boolea
   }
 }
 
-export function withoutSections(sections: AreaSections, hide: readonly RollupId[]): AreaSections {
+export function withoutSections(sections: AreaSections, hide: readonly HideSectionId[]): AreaSections {
   if (hide.length === 0) return sections;
   const result: AreaSections = { ...sections };
   const dropDeviceSensors = (ids: readonly string[]) => {
@@ -384,6 +408,19 @@ export function withoutSections(sections: AreaSections, hide: readonly RollupId[
         dropDeviceSensors(result.mediaPlayers);
         result.mediaPlayers = [];
         result.bermudaMusicPlayers = undefined;
+        result.satellites = [];
+        result.satelliteMediaPlayers = undefined;
+        break;
+      case "security":
+        dropDeviceSensors(result.cameras);
+        dropDeviceSensors(result.alarms);
+        result.cameras = [];
+        result.cameraDetections = undefined;
+        result.alarms = [];
+        result.alarmoPanels = undefined;
+        result.alarmPanelTroubles = undefined;
+        result.alarmSystems = undefined;
+        result.alarmKeypads = undefined;
         break;
       case "cameras": dropDeviceSensors(result.cameras); result.cameras = []; result.cameraDetections = undefined; break;
       case "switches": dropDeviceSensors(result.switches); result.switches = []; break;
@@ -460,6 +497,14 @@ export function floorDotRow(
       if (rollup.off != null || prev.off != null) prev.off = (prev.off ?? 0) + (rollup.off ?? 0);
       if (rollup.disabled != null || prev.disabled != null) {
         prev.disabled = (prev.disabled ?? 0) + (rollup.disabled ?? 0);
+      }
+      if (rollup.alarmTotal != null || prev.alarmTotal != null) {
+        prev.alarmActive = (prev.alarmActive ?? 0) + (rollup.alarmActive ?? 0);
+        prev.alarmTotal = (prev.alarmTotal ?? 0) + (rollup.alarmTotal ?? 0);
+      }
+      if (rollup.cameraTotal != null || prev.cameraTotal != null) {
+        prev.cameraActive = (prev.cameraActive ?? 0) + (rollup.cameraActive ?? 0);
+        prev.cameraTotal = (prev.cameraTotal ?? 0) + (rollup.cameraTotal ?? 0);
       }
     }
   }

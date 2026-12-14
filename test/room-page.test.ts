@@ -3,7 +3,7 @@ import { after, before, describe, it } from "node:test";
 import type { Options as SortableOptions, SortableEvent } from "sortablejs";
 import { syncEntityEditControls } from "../src/automation-edit";
 import { syncBatteryReadouts } from "../src/battery-ui";
-import { demoDataset, parseAreaConfig, presentArea } from "../src/demo";
+import { DEMO_ENTITIES, demoDataset, parseAreaConfig, presentArea } from "../src/demo";
 import { computeFloorHide } from "../src/floors";
 import type { GroupSuggestion } from "../src/group-suggestions";
 import { syncGroupSuggestions } from "../src/group-ui";
@@ -27,6 +27,7 @@ import {
   syncRoomPageLayout,
 } from "../src/popup-chrome";
 import { isPopupDragActive, setSortableFactoryForTest, syncSectionDragOrder } from "../src/popup-edit";
+import { isCameraSectionCard } from "../src/section-card";
 import { withoutSections, type RollupId } from "../src/rollups";
 import { emptyCreatableSections, syncSectionAddActions } from "../src/section-add";
 import { emptySections, type ClassifierHass, type EntityState } from "../src/sections";
@@ -84,15 +85,29 @@ describe("room page config and section card layout", () => {
     assert.ok(openingsIdx > switchesIdx);
     assert.equal(pageCards[switchesIdx].title, "Switches");
     assert.equal(pageCards[openingsIdx].title, "Entries");
+
+    const media = pageCards.find((card) => card.section === "media");
+    const mediaEntities = (media?.cards as Array<{ entity?: string }>).map((card) => card.entity);
+    assert.equal(media?.title, "Media");
+    assert.ok(mediaEntities.indexOf(DEMO_ENTITIES.media) >= 0);
+    assert.ok(mediaEntities.indexOf(DEMO_ENTITIES.media) < mediaEntities.indexOf(DEMO_ENTITIES.satellite));
+
+    const security = pageCards.find((card) => card.section === "security");
+    const securityEntities = (security?.cards as Array<{ entity?: string }>).map((card) => card.entity);
+    assert.equal(security?.title, "Security");
+    assert.ok(securityEntities.indexOf(DEMO_ENTITIES.alarm) >= 0);
+    assert.ok(securityEntities.indexOf(DEMO_ENTITIES.alarm) < securityEntities.indexOf(DEMO_ENTITIES.camera));
+    assert.equal(pageCards.some((card) => card.section === "cameras" || card.section === "alarms" || card.section === "satellites"), false);
   });
 
   it("assigns full-width (12 cols) to status and multi-camera cards, and column width (6 cols) to single-camera and other section cards", () => {
     assert.equal(sectionCardColumns("status"), 12);
-    assert.equal(sectionCardColumns("cameras"), 12);
-    assert.equal(sectionCardColumns("cameras", 2), 12);
-    assert.equal(sectionCardColumns("cameras", 1), 6);
+    assert.equal(sectionCardColumns("security"), 6);
+    assert.equal(sectionCardColumns("security", 0), 6);
+    assert.equal(sectionCardColumns("security", 1), 6);
+    assert.equal(sectionCardColumns("security", 2), 12);
     for (const id of POPUP_SECTION_ORDER) {
-      if (id === "status" || id === "cameras") continue;
+      if (id === "status" || id === "security") continue;
       assert.equal(sectionCardColumns(id), 6, `expected ${id} to be 6 columns`);
     }
 
@@ -102,8 +117,9 @@ describe("room page config and section card layout", () => {
     });
     for (const card of pageCards) {
       const id = card.section as (typeof POPUP_SECTION_ORDER)[number];
-      const count = Array.isArray(card.cards) ? card.cards.length : undefined;
-      assert.deepEqual(card.grid_options, { columns: sectionCardColumns(id, count) });
+      const cards = Array.isArray(card.cards) ? (card.cards as Record<string, unknown>[]) : [];
+      const cameraCount = cards.filter((item) => isCameraSectionCard(item)).length;
+      assert.deepEqual(card.grid_options, { columns: sectionCardColumns(id, cameraCount) });
     }
   });
 
@@ -202,7 +218,7 @@ describe("room page config and section card layout", () => {
     const hiddenOnFloor = computeFloorHide([areaA, areaB]);
     assert.equal(hiddenOnFloor.includes("lights"), false);
     assert.equal(hiddenOnFloor.includes("switches"), false);
-    assert.equal(hiddenOnFloor.includes("cameras"), true);
+    assert.equal(hiddenOnFloor.includes("security"), true);
     // Creatable sections are never floor-hidden.
     assert.equal(hiddenOnFloor.includes("scenes"), false);
     assert.equal(hiddenOnFloor.includes("scripts"), false);

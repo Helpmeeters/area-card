@@ -117,6 +117,10 @@ describe("floor UI state parsers", () => {
     assert.equal(parseFloorContent("pinned"), "pinned");
     assert.equal(parseFloorContent("climate"), "pinned");
     assert.equal(parseFloorContent("lights"), "lights");
+    assert.equal(parseFloorContent("security"), "security");
+    assert.equal(parseFloorContent("cameras"), "security");
+    assert.equal(parseFloorContent("alarms"), "security");
+    assert.equal(parseFloorContent("satellites"), "media");
     assert.equal(nextFloorContent("pinned", "lights"), "lights");
     assert.equal(nextFloorContent("lights", "lights"), "pinned");
     assert.equal(nextFloorContent("lights", "pinned"), "pinned");

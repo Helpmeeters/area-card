@@ -43,13 +43,11 @@ export const FLOOR_CONTENT_KEY_PREFIX = "area-card-floor-content:";
 export const FLOOR_CONTENT_SECTIONS = [
   "lights",
   "media",
-  "cameras",
+  "security",
   "switches",
   "openings",
-  "satellites",
   "sensors",
   "locks",
-  "alarms",
   "vacuums",
 ] as const;
 
@@ -77,6 +75,8 @@ const FLOOR_CONTENT_SECTION_SET = new Set<string>(FLOOR_CONTENT_SECTIONS);
 
 /** Missing or unrecognized values keep the default, which is pinned entities. */
 export function parseFloorContent(value: unknown): FloorContent {
+  if (value === "cameras" || value === "alarms") return "security";
+  if (value === "satellites") return "media";
   if (typeof value === "string" && FLOOR_CONTENT_SECTION_SET.has(value)) {
     return value as FloorContentSection;
   }
