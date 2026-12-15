@@ -1,4 +1,5 @@
 import type { PresenceBadge } from "./button-config";
+import { UNAVAILABLE_ICON_STYLES } from "./button-layout";
 import type { AreaIdentitySummary } from "./frigate-identity";
 import { isCameraSectionCard } from "./section-card";
 import {
@@ -235,6 +236,37 @@ function headerPresencePillStyles(overPicture: boolean): string {
     "  align-items: center;",
     "  justify-content: center;",
     "  margin-left: 3px;",
+    "}",
+    // Keep the warning in reach when the header actions leave little title space.
+    "@media (max-width: 520px) {",
+    "  .bubble-header .area-card-name-row:has(.area-card-unavailable) {",
+    "    display: grid;",
+    "    grid-template-columns: minmax(0, auto) 24px;",
+    "    gap: 2px 4px;",
+    "  }",
+    "  .bubble-header .area-card-name-row:has(.area-card-unavailable) .area-card-presence-pill {",
+    "    grid-area: 2 / 1 / auto / -1;",
+    "    justify-self: start;",
+    "    max-width: 100%;",
+    "    box-sizing: border-box;",
+    "    overflow: hidden;",
+    "  }",
+    "  .bubble-header .bubble-name-container:has(.area-card-unavailable) {",
+    "    margin-inline: 0;",
+    "  }",
+    "}",
+    "@media (max-width: 440px) {",
+    "  .bubble-header:has(.area-card-unavailable) .bubble-container,",
+    "  .bubble-header:has(.area-card-unavailable) .bubble-wrapper {",
+    "    border-radius: 0 !important;",
+    "  }",
+    "  .bubble-pop-up:not(.editor) > .bubble-header-container > .bubble-header:has(.area-card-unavailable) .bubble-name {",
+    "    font-size: 18px !important;",
+    "    mask-image: none !important;",
+    "  }",
+    "  .bubble-header:has(.area-card-unavailable) .bubble-icon-container {",
+    "    display: none !important;",
+    "  }",
     "}",
   ].join("\n");
 }
@@ -886,7 +918,7 @@ export function popupChromeStyles(pictureStyles?: string, tintStyles?: string): 
     : tintStyles
       ? [ROOM_PAGE_SHELL_CHROME, POPUP_TITLE_CHROME, tintStyles].join("\n")
       : [ROOM_PAGE_SHELL_CHROME, POPUP_TITLE_CHROME].join("\n");
-  return [title, headerPresencePillStyles(Boolean(pictureStyles)), POPUP_HEADER_ACTIONS].join("\n");
+  return [title, headerPresencePillStyles(Boolean(pictureStyles)), UNAVAILABLE_ICON_STYLES, POPUP_HEADER_ACTIONS].join("\n");
 }
 
 export function areaSettingsPath(areaId: string): string {
@@ -916,30 +948,16 @@ export function syncRoomPageSemantics(
   }
 }
 
-/** Mirror the room's presence pill next to the full room name in the room page header. */
-export function syncRoomPagePresencePill(
-  header: Element,
+/** Mirror the same presence indicator on the collapsed button and room page. */
+export function syncPresencePill(
+  row: HTMLElement,
+  nameEl: HTMLElement,
   badge: PresenceBadge | null,
   identity?: AreaIdentitySummary | null,
 ): void {
-  const nameEl = header.querySelector(".bubble-name");
-  if (!(nameEl instanceof HTMLElement)) return;
   if (!badge) {
-    header.querySelector(".area-card-presence-pill")?.remove();
-    const parent = nameEl.parentElement;
-    if (parent instanceof HTMLElement && parent.classList.contains("area-card-name-row")) {
-      parent.before(nameEl);
-      parent.remove();
-    }
+    row.querySelector(".area-card-presence-pill")?.remove();
     return;
-  }
-
-  let row = nameEl.parentElement;
-  if (!(row instanceof HTMLElement) || !row.classList.contains("area-card-name-row")) {
-    row = document.createElement("div");
-    row.className = "area-card-name-row";
-    nameEl.before(row);
-    row.append(nameEl);
   }
 
   const existingPill = row.querySelector(":scope > .area-card-presence-pill");

@@ -128,10 +128,10 @@ import {
   ensurePageBackButton,
   syncPopupCardGridLayout,
   syncRoomPageLayout,
-  syncRoomPagePresencePill,
   syncRoomPageSemantics,
 } from "./popup-chrome";
 import { emptyCreatableSections, syncSectionAddActions } from "./section-add";
+import { syncRoomNameRow } from "./room-name-row";
 import { withoutSections, type RollupId, type SectionRollup } from "./rollups";
 import { areaMediaPlayers, areaUnavailable, membershipKey, type AreaSections, type ClassifierHass } from "./sections";
 import {
@@ -983,7 +983,7 @@ class AreaCard extends HTMLElement {
   private applyDotTooltips(): void {
     const root = this.buttonEl?.shadowRoot;
     if (!root) return;
-    this.syncPresencePill(root);
+    this.syncRoomBadges(root);
     syncAreaDotTooltips(root, this.dotTooltipSource);
     const subtitleTooltips = this.buttonInput ? buildSubtitleTooltips(this.buttonInput) : undefined;
     syncAutomationSubtitle(root, subtitleTooltips);
@@ -1012,90 +1012,22 @@ class AreaCard extends HTMLElement {
     if (width > 0) this.lastButtonWidth = width;
   }
 
-  private syncPresencePill(root: ShadowRoot): void {
+  private syncRoomBadges(root: ShadowRoot): void {
     const badge = this.buttonInput?.presenceBadge ?? null;
     const bermudaSummary = bermudaBadgeSummary(this.buttonInput?.sections.bermuda);
-    const nameContainer = root.querySelector(".bubble-name-container");
-    const nameEl = root.querySelector(".bubble-name");
-    if (!(nameContainer instanceof HTMLElement) || !(nameEl instanceof HTMLElement)) return;
-    if (!badge && !bermudaSummary) {
-      root.querySelector(".area-card-presence-pill")?.remove();
-      root.querySelector(".area-card-bermuda-pill")?.remove();
-      const parent = nameEl.parentElement;
-      if (parent instanceof HTMLElement && parent.classList.contains("area-card-name-row")) {
-        parent.before(nameEl);
-        parent.remove();
-      }
-      return;
-    }
-    let row = nameEl.parentElement;
-    if (!(row instanceof HTMLElement) || !row.classList.contains("area-card-name-row")) {
-      row = document.createElement("div");
-      row.className = "area-card-name-row";
-      nameEl.before(row);
-      row.append(nameEl);
-    }
+    const row = syncRoomNameRow(
+      root,
+      badge,
+      this.presenceIdentity,
+      this.buttonInput?.unavailableDevices,
+      Boolean(bermudaSummary),
+    );
+    if (!row) return;
 
-    if (badge) {
-      const existingPill = row.querySelector(":scope > .area-card-presence-pill");
-      let pill: HTMLSpanElement;
-      if (existingPill instanceof HTMLSpanElement) {
-        pill = existingPill;
-      } else {
-        pill = document.createElement("span");
-        pill.className = "area-card-presence-pill";
-        pill.tabIndex = 0;
-        nameEl.after(pill);
-      }
-      let textEl = pill.querySelector(":scope > .area-card-presence-text");
-      if (!(textEl instanceof HTMLSpanElement)) {
-        textEl = document.createElement("span");
-        textEl.className = "area-card-presence-text";
-        pill.prepend(textEl);
-      }
-      const existingIconEl = pill.querySelector(":scope > .area-card-presence-icon");
-      if (badge.icon) {
-        let iconEl = existingIconEl;
-        if (!iconEl) {
-          iconEl = document.createElement("ha-icon");
-          iconEl.className = "area-card-presence-icon";
-          iconEl.setAttribute("aria-hidden", "true");
-          textEl.before(iconEl);
-        }
-        if (iconEl.getAttribute("icon") !== badge.icon) {
-          iconEl.setAttribute("icon", badge.icon);
-        }
-      } else {
-        existingIconEl?.remove();
-      }
-      const singleOccupiedName =
-        this.presenceIdentity && this.presenceIdentity.occupied && this.presenceIdentity.names.length === 1
-          ? this.presenceIdentity.names[0]
-          : null;
-      const pillText = singleOccupiedName ?? badge.text;
-      if (textEl.textContent !== pillText) textEl.textContent = pillText;
-      const hasIdentity = Boolean(this.presenceIdentity && this.presenceIdentity.names.length > 0);
-      const existingIdentityEl = pill.querySelector(":scope > .area-card-presence-identity");
-      if (hasIdentity) {
-        pill.dataset.hasIdentity = "1";
-        if (!existingIdentityEl) {
-          const iconEl = document.createElement("ha-icon");
-          iconEl.className = "area-card-presence-identity";
-          iconEl.setAttribute("icon", "mdi:face-recognition");
-          iconEl.setAttribute("aria-hidden", "true");
-          pill.append(iconEl);
-        }
-      } else {
-        delete pill.dataset.hasIdentity;
-        existingIdentityEl?.remove();
-      }
-      if (badge.source === "lights") pill.dataset.presenceSource = "lights";
-      else delete pill.dataset.presenceSource;
-      const occupiedFlag = badge.occupied ? "1" : "0";
-      if (pill.dataset.occupied !== occupiedFlag) pill.dataset.occupied = occupiedFlag;
+    const pill = row.querySelector<HTMLElement>(":scope > .area-card-presence-pill");
+    if (pill) {
+      pill.tabIndex = 0;
       syncPresencePillTooltip(pill, this.dotTooltipSource);
-    } else {
-      row.querySelector(":scope > .area-card-presence-pill")?.remove();
     }
 
     if (bermudaSummary) {
@@ -1197,8 +1129,8 @@ class AreaCard extends HTMLElement {
       if (popup) {
         syncRoomPageSemantics(popup, { roomName: this.roomName, opened });
       }
+      if (opened !== this.pageWasOpen) hideAreaDotTooltip();
       if (opened && !this.pageWasOpen) {
-        hideAreaDotTooltip();
         const scroller = root.querySelector(".bubble-pop-up-container");
         if (scroller instanceof HTMLElement) scroller.scrollTop = 0;
       }
@@ -1221,7 +1153,12 @@ class AreaCard extends HTMLElement {
       }
       const header = root.querySelector(".bubble-header");
       if (header) {
-        syncRoomPagePresencePill(header, this.buttonInput?.presenceBadge ?? null, this.presenceIdentity);
+        syncRoomNameRow(
+          header,
+          this.buttonInput?.presenceBadge ?? null,
+          this.presenceIdentity,
+          this.buttonInput?.unavailableDevices,
+        );
       }
       const actions = root.querySelector(".bubble-header-actions");
       if (actions) {

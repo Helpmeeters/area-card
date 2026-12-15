@@ -273,6 +273,33 @@ export function areaUnavailable(
   return count > 0;
 }
 
+/** A single unavailable entity is enough to flag its device, even in an otherwise healthy room. */
+export function unavailableDeviceNames(
+  hass: ClassifierHass,
+  areaId: string,
+  excluded: ReadonlySet<string> = new Set(),
+): string[] {
+  const { byArea, devices } = getRegistryIndex(hass);
+  const names = new Map<string, string>();
+  for (const entry of byArea.get(areaId) ?? []) {
+    const id = entry.entity_id;
+    const state = hass.states?.[id];
+    if (state?.state !== "unavailable" || excluded.has(id) || isBermudaEntity(entry, state)) continue;
+    const key = entry.device_id || id;
+    if (names.has(key)) continue;
+    const device = entry.device_id ? devices[entry.device_id] : undefined;
+    const name =
+      device?.name_by_user?.trim() ||
+      device?.name?.trim() ||
+      friendlyName(state)?.trim() ||
+      entry.name?.trim() ||
+      entry.original_name?.trim() ||
+      id;
+    names.set(key, name);
+  }
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
+}
+
 function resolvePicture(hass: ClassifierHass, picture: string | null | undefined): string | null {
   if (!picture) return null;
   if (typeof hass.hassUrl !== "function") return picture;

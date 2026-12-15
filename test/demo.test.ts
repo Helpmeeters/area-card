@@ -90,6 +90,53 @@ function performAction(card: Record<string, unknown>): string | undefined {
   return typeof name === "string" ? name : undefined;
 }
 
+describe("unavailable device warning", () => {
+  it("lists each affected device once, honoring overrides, registry visibility and live recovery", () => {
+    const config = parseAreaConfig({ area: "office" });
+    const down = { state: "unavailable", attributes: {} };
+    const hass: ClassifierHass = {
+      devices: [
+        { id: "air", area_id: "office", name: "Sensor", name_by_user: "Office air" },
+        { id: "lamp", area_id: "den", name: "Desk lamp" },
+      ],
+      entities: [
+        { entity_id: "sensor.temp", device_id: "air" },
+        { entity_id: "sensor.humidity", device_id: "air" },
+        { entity_id: "sensor.co2", device_id: "air" },
+        { entity_id: "light.desk", device_id: "lamp", area_id: "office" },
+        { entity_id: "light.den", device_id: "lamp" },
+        { entity_id: "sensor.hidden", area_id: "office", hidden_by: "user" },
+        { entity_id: "sensor.disabled", area_id: "office", disabled_by: "integration" },
+        { entity_id: "sensor.missing", area_id: "office" },
+        { entity_id: "sensor.unknown", area_id: "office" },
+        { entity_id: "sensor.tracker", area_id: "office", platform: "bermuda" },
+      ],
+      states: {
+        "sensor.temp": down, "sensor.humidity": down, "sensor.co2": { state: "600", attributes: {} },
+        "light.desk": down, "light.den": down, "sensor.hidden": down, "sensor.disabled": down,
+        "sensor.unknown": { state: "unknown", attributes: {} }, "sensor.tracker": down,
+      },
+    };
+    const view = presentArea(config, hass);
+    assert.deepEqual(view.buttonInput.unavailableDevices, ["Desk lamp", "Office air"]);
+    assert.match(String(view.button.styles), /\.area-card-unavailable\s*\{[^}]*--error-color/);
+    assert.match(String(view.popup.styles), /\.area-card-unavailable\s*\{[^}]*--error-color/);
+    const up = { state: "off", attributes: {} };
+    hass.states = { ...hass.states, "light.desk": up, "sensor.temp": up, "sensor.humidity": up };
+    assert.deepEqual(presentArea(config, hass).buttonInput.unavailableDevices, []);
+  });
+
+  it("falls back to entity names and ids, excluding hidden sections and live data in demo mode", () => {
+    const hass = officeHass();
+    hass.states!["light.office_lamp"].state = "unavailable";
+    hass.states!["sensor.office_temp"] = { state: "unavailable", attributes: { device_class: "temperature" } };
+    const config = parseAreaConfig({ area: "office" });
+    assert.deepEqual(presentArea(config, hass).buttonInput.unavailableDevices, ["Lamp", "sensor.office_temp"]);
+    assert.deepEqual(presentArea({ ...config, hide_sections: ["lights"] }, hass).buttonInput.unavailableDevices, ["sensor.office_temp"]);
+    assert.deepEqual(presentArea({ ...config, demo: true }, hass).buttonInput.unavailableDevices, []);
+  });
+});
+
 describe("demo config", () => {
   it("keeps demo in the editor and allows a card with no area", () => {
     const demoField = AREA_CARD_CONFIG_FORM.schema.find((field) => field.name === "demo");

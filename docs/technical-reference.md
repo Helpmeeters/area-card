@@ -34,6 +34,8 @@ All three cards ship in one bundle (`area-card.js`), alongside prefixed vendor b
 
 ### Unavailable Areas
 
+- A red `mdi:alert-circle` beside the room name on both the collapsed card and room page flags even a single entity in the `unavailable` state. Hovering, focusing, or tapping it opens a live, alphabetical list of affected devices. The list groups by device ID and prefers the user-assigned device name, then the device name, falling back to the entity name or ID for unnamed or standalone entities.
+- The warning uses the entity's area assignment before its device's area. Hidden or disabled registry entries, rows in hidden sections, Bermuda tracking entities, missing states, and `unknown` states do not trigger it. It is independent of whole-room dimming.
 - When an area has device entities and every one of them is unavailable, the collapsed button uses the same half-opacity treatment as a Bubble button whose entity is unavailable, and stays on screen.
 - Input booleans, input selects, input buttons, timers, and template helpers that are not device entities are ignored when checking availability.
 - An area with no device entities, or with at least one available device entity, stays at full opacity.
