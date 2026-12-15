@@ -25,9 +25,9 @@ import {
   ROOM_PAGE_WIDE_BREAKPOINT,
   roomPageGridStyles,
   syncPopupCardGridLayout,
-  syncRoomPagePresencePill,
   syncRoomPageSemantics,
 } from "../src/popup-chrome";
+import { syncRoomNameRow } from "../src/room-name-row";
 import { emptySections } from "../src/sections";
 
 const picture = "https://ha.local/api/image/serve/kitchen";
@@ -390,6 +390,7 @@ describe("header action tooltips", () => {
     dispatch(type: string, event?: unknown): void;
     appendChild(child: FakeDomNode): FakeDomNode;
     append(...children: FakeDomNode[]): void;
+    replaceChildren(...children: FakeDomNode[]): void;
     querySelector(selector: string): FakeDomNode | null;
     querySelectorAll(selector: string): FakeDomNode[];
     getBoundingClientRect(): { left: number; top: number; right: number; bottom: number; width: number; height: number };
@@ -440,6 +441,9 @@ describe("header action tooltips", () => {
       },
       append(...children) {
         node.children.push(...children);
+      },
+      replaceChildren(...children) {
+        node.children = children;
       },
       querySelector(selector) {
         return node.querySelectorAll(selector)[0] ?? null;
@@ -626,7 +630,7 @@ describe("header action tooltips", () => {
     assert.equal(clicked, 1);
   });
 
-  it("mirrors and clears the presence pill in the room page header", () => {
+  it("keeps the room name, presence pill and live unavailable tooltip in sync", () => {
     type PillNode = FakeDomNode & {
       parentElement: PillNode | null;
       before(...nodes: PillNode[]): void;
@@ -710,24 +714,56 @@ describe("header action tooltips", () => {
       nameContainer.append(nameEl);
       header.append(nameContainer);
 
-      syncRoomPagePresencePill(header as unknown as Element, { text: "Occupied", occupied: true });
+      const root = header as unknown as Element;
+      syncRoomNameRow(root, { text: "Occupied", occupied: true });
       const pill = header.querySelector(".area-card-presence-pill");
       assert.ok(pill);
       assert.equal(pill.dataset.occupied, "1");
       assert.equal(pill.querySelector(".area-card-presence-text")?.textContent, "Occupied");
 
-      syncRoomPagePresencePill(
-        header as unknown as Element,
+      syncRoomNameRow(
+        root,
         { text: "Occupied?", occupied: true, icon: "mdi:lightbulb", source: "lights" },
         { names: ["Andrew"], occupied: true },
+        ["Desk lamp", "Speaker"],
       );
       assert.equal(pill.dataset.presenceSource, "lights");
       assert.equal(pill.dataset.hasIdentity, "1");
       assert.equal(pill.querySelector(".area-card-presence-text")?.textContent, "Andrew");
       assert.equal(pill.querySelector(".area-card-presence-icon")?.getAttribute("icon"), "mdi:lightbulb");
 
-      syncRoomPagePresencePill(header as unknown as Element, null);
+      const warning = header.querySelector(".area-card-unavailable");
+      assert.ok(warning);
+      assert.equal(warning.children[0].getAttribute("icon"), "mdi:alert-circle");
+      assert.equal(warning.getAttribute("aria-label"), "Unavailable devices: Desk lamp, Speaker");
+      warning.dispatch("pointerenter");
+      const tip = body.querySelector("#area-card-dot-tooltip");
+      assert.ok(tip?.popoverOpen);
+      assert.equal(tip.children[0].textContent, "Unavailable devices\nDesk lamp\nSpeaker");
+
+      syncRoomNameRow(root, null, null, ["Speaker"]);
       assert.equal(header.querySelector(".area-card-presence-pill"), null);
+      assert.equal(header.querySelector(".area-card-unavailable"), warning);
+      assert.equal(warning.listeners.pointerenter.length, 1);
+      assert.equal(tip.children[0].textContent, "Unavailable devices\nSpeaker");
+      warning.dispatch("blur");
+      assert.equal(tip.popoverOpen, false);
+      warning.dispatch("focus");
+      assert.equal(tip.popoverOpen, true);
+      warning.dispatch("keydown", { key: "Escape", stopPropagation() {} });
+      assert.equal(tip.popoverOpen, false);
+      let stopped = false;
+      warning.dispatch("click", { stopPropagation() { stopped = true; } });
+      assert.ok(stopped && tip.popoverOpen);
+
+      syncRoomNameRow(root, null);
+      assert.equal(tip.popoverOpen, false);
+      assert.equal(header.querySelector(".area-card-unavailable"), null);
+      assert.equal(nameEl.parentElement, nameContainer);
+
+      syncRoomNameRow(root, null, null, ["Desk lamp"]);
+      assert.ok(header.querySelector(".area-card-unavailable"));
+      syncRoomNameRow(root, null);
       assert.equal(nameEl.parentElement, nameContainer);
     } finally {
       (document as unknown as { createElement: typeof prevCreateElement }).createElement = prevCreateElement;

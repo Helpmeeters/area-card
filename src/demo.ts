@@ -1,12 +1,12 @@
 import { buildButtonConfig, type ButtonConfigInput, type PresenceBadge } from "./button-config";
-import { applyEntityOrderToSections, type AreaEntityOrder } from "./entity-order";
+import { applyEntityOrderToSections, entityScopeMap, type AreaEntityOrder } from "./entity-order";
 import { BUBBLE_SHARED_STACK_TYPE } from "./floor-state";
 import { parseInstanceId } from "./instance-scope";
 import { averageLightColor, type RgbColor } from "./light-tint";
 import { buildPopupConfig } from "./popup-cards";
 import { areaPresenceBadge } from "./presence";
 import { collapsedDotSlots, parseHideSections, ROLLUP_ORDER, sectionRollups, sectionTitle, withoutSections, type HideSectionId, type RollupId, type SectionRollup } from "./rollups";
-import { applyChipPins, areaDisplay, classifyArea, type AreaSections, type ClassifierHass, type EntityState } from "./sections";
+import { applyChipPins, areaDisplay, classifyArea, unavailableDeviceNames, type AreaSections, type ClassifierHass, type EntityState } from "./sections";
 import type { ThermostatCardChoice } from "./thermostat-card";
 
 /** Stable id for the demo popup hash (`#area-demo`). Not a Home Assistant area. */
@@ -194,9 +194,18 @@ export function presentArea(
   options: PresentAreaOptions = {},
 ): AreaPresentation {
   const content = contentFor(config, hass);
+  const visible = withoutSections(content.sections, config.hide_sections);
+  // Compare before chip pinning: a sensor moved onto another row is still visible.
+  const hidden = new Set<string>();
+  if (!config.demo && visible !== content.sections) {
+    const shown = entityScopeMap(visible);
+    for (const id of entityScopeMap(content.sections).keys()) {
+      if (!shown.has(id)) hidden.add(id);
+    }
+  }
   const sections = applyEntityOrderToSections(
     applyChipPins(
-      withoutSections(content.sections, config.hide_sections),
+      visible,
       options.chipPins,
       content.states,
       options.keepChipSensorsInList,
@@ -227,6 +236,7 @@ export function presentArea(
     picture,
     lightTint,
     presenceBadge,
+    unavailableDevices: config.demo ? [] : unavailableDeviceNames(hass, content.areaId, hidden),
     unavailable: options.unavailable ?? false,
     disabledAutomations: disabled,
     alignDots: options.alignDots,

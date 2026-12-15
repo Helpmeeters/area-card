@@ -1,5 +1,5 @@
 import { automationStateText, helperStateText } from "./automation-subtitle";
-import { alignDotWrappedStyles, buttonWrapStyles } from "./button-layout";
+import { alignDotWrappedStyles, buttonWrapStyles, UNAVAILABLE_ICON_STYLES } from "./button-layout";
 import { climateSubtitle, climateSubtitleItems } from "./climate-subtitle";
 import { lightTintBackgroundStyles, type RgbColor } from "./light-tint";
 import { pictureBackgroundStyles } from "./picture";
@@ -27,6 +27,7 @@ export interface ButtonConfigInput {
   picture?: string | null;
   lightTint?: RgbColor | null;
   presenceBadge?: PresenceBadge | null;
+  unavailableDevices?: readonly string[];
   unavailable?: boolean;
   /** Automations that cannot trigger because their devices are unavailable. */
   disabledAutomations?: ReadonlySet<string>;
@@ -143,8 +144,7 @@ export function buildButtonConfig(input: ButtonConfigInput): Record<string, unkn
       slots,
       input.picture,
       input.lightTint,
-      input.presenceBadge,
-      (input.sections.bermuda?.length ?? 0) > 0,
+      Boolean(input.presenceBadge || input.sections.bermuda?.length || input.unavailableDevices?.length),
       input.unavailable,
       input.alignDots,
     ),
@@ -197,8 +197,7 @@ function buttonStyles(
   slots: readonly RollupId[],
   picture: string | null | undefined,
   lightTint: RgbColor | null | undefined,
-  presenceBadge: PresenceBadge | null | undefined,
-  hasBermuda: boolean,
+  hasBadges: boolean,
   unavailable: boolean | undefined,
   alignDots: boolean | undefined,
 ): string {
@@ -206,7 +205,7 @@ function buttonStyles(
   if (alignDots) parts.push(alignDotStyles());
   if (picture) parts.push(pictureBackgroundStyles(picture, "button"));
   else if (lightTint) parts.push(lightTintBackgroundStyles(lightTint, "button"));
-  if (presenceBadge || hasBermuda) parts.push(presencePillStyles(Boolean(picture)));
+  if (hasBadges) parts.push(presencePillStyles(Boolean(picture)), UNAVAILABLE_ICON_STYLES);
   if (unavailable) parts.push(UNAVAILABLE_BUTTON_STYLES);
   return parts.join("\n");
 }

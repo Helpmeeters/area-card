@@ -7,12 +7,36 @@ export const WRAPPED_DOTS_END_PADDING_PX = 8;
 
 const FIT_EPSILON_PX = 0.5;
 
+/** The same warning button sits beside the room name on both Bubble surfaces. */
+export const UNAVAILABLE_ICON_STYLES = `
+  .area-card-unavailable {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 24px;
+    order: 1;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--error-color, #db4437);
+    --mdc-icon-size: 18px;
+    pointer-events: auto;
+    cursor: help;
+  }
+  .area-card-unavailable:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+`;
+
 export interface ButtonDotLayoutInput {
   /** Measured width of `.bubble-container` (0 before first layout). */
   containerWidth: number;
   /** Outer width of `.bubble-icon-container` including its inline margins. */
   iconOuterWidth: number;
-  /** Untruncated width needed by the room name plus any presence and Bermuda pills. */
+  /** Untruncated width needed by the room name plus any badges. */
   nameRowWidth: number;
   /** Total dot slots in `.bubble-sub-button-container` (including invisible placeholders). */
   slotCount: number;
@@ -234,8 +258,8 @@ export function syncButtonDotLayout(root: ShadowRoot, alignDots: boolean): numbe
   }
   const nameRow = root.querySelector(".area-card-name-row");
   if (nameRow instanceof HTMLElement) {
-    for (const pill of nameRow.querySelectorAll(":scope > .area-card-presence-pill, :scope > .area-card-bermuda-pill")) {
-      if (pill instanceof HTMLElement) nameRowWidth += measureOuterWidth(pill);
+    for (const badge of nameRow.children) {
+      if (badge !== nameEl && badge instanceof HTMLElement) nameRowWidth += measureOuterWidth(badge);
     }
   }
 

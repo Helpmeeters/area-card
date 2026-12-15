@@ -23,6 +23,8 @@ export interface SectionTooltip {
   hass: ClassifierHass;
 }
 
+type TooltipContent = string | SectionTooltip | { devices: readonly string[] };
+
 const TIP_ID = "area-card-dot-tooltip";
 const GAP = 6;
 const MARGIN = 4;
@@ -86,6 +88,18 @@ function ensureTip(): HTMLDivElement {
         padding: 4px 10px;
         white-space: pre;
       }
+      #${TIP_ID}[data-tip-kind="devices"] {
+        width: max-content;
+        padding: 8px 12px;
+        pointer-events: auto;
+      }
+      #${TIP_ID} .area-card-device-list {
+        overflow: auto;
+        overflow-wrap: anywhere;
+        white-space: pre-line;
+        line-height: 1.5;
+      }
+      #${TIP_ID} .area-card-device-list::first-line { font-weight: 700; }
       #${TIP_ID}[data-tip-kind="cards"] {
         padding: 4px 18px 12px;
         white-space: normal;
@@ -122,7 +136,10 @@ function ensureTip(): HTMLDivElement {
     window.clearTimeout(hideTimer);
     hideTimer = 0;
   });
-  el.addEventListener("pointerleave", hideAreaDotTooltip);
+  el.addEventListener("pointerleave", (event) => {
+    if (el.dataset.tipKind === "devices" && event.pointerType === "touch") return;
+    hideAreaDotTooltip();
+  });
   // The tooltip lives on document.body, outside <home-assistant>. Row taps
   // fire hass-action here, and Home Assistant only handles that event on itself.
   bindMediaControlClicks(el);
@@ -133,7 +150,8 @@ function ensureTip(): HTMLDivElement {
   return el;
 }
 
-function onScroll(): void {
+function onScroll(event: Event): void {
+  if (event.target instanceof Node && tipEl?.contains(event.target)) return;
   hideAreaDotTooltip();
 }
 
@@ -170,7 +188,7 @@ function placeTooltip(el: HTMLElement, anchor: DOMRect): void {
   const spaceAbove = anchor.top - GAP - MARGIN;
   const pad = verticalPadding(el);
   const cap = Math.max(0, Math.max(spaceBelow, spaceAbove) - pad);
-  const body = el.querySelector(".area-card-dot-tip-grid");
+  const body = el.querySelector(".area-card-dot-tip-grid, .area-card-device-list");
   const capped = body instanceof HTMLElement ? body : el;
   const nextMax = `${cap}px`;
   if (capped.style.maxHeight !== nextMax) capped.style.maxHeight = nextMax;
@@ -200,11 +218,23 @@ function watchSize(el: HTMLElement, anchor: HTMLElement): void {
   resizeObserver.observe(el);
 }
 
-function renderTooltip(el: HTMLDivElement, content: string | SectionTooltip): void {
+function renderTooltip(el: HTMLDivElement, content: TooltipContent): void {
+  el.style.maxHeight = "";
   if (typeof content === "string") {
     el.dataset.tipKind = "text";
     el.style.width = "";
     el.textContent = content;
+    return;
+  }
+  if ("devices" in content) {
+    el.dataset.tipKind = "devices";
+    el.style.width = "";
+    const list = document.createElement("div");
+    list.className = "area-card-device-list";
+    // Keep focus on the warning while the user scrolls a long list.
+    list.addEventListener("mousedown", (event) => event.preventDefault());
+    list.textContent = ["Unavailable devices", ...content.devices].join("\n");
+    el.replaceChildren(list);
     return;
   }
   el.dataset.tipKind = "cards";
@@ -241,7 +271,7 @@ function columnsOf(config: Record<string, unknown>): number {
   return Math.min(12, Math.round(columns));
 }
 
-export function showAreaDotTooltip(target: HTMLElement, content: string | SectionTooltip): void {
+export function showAreaDotTooltip(target: HTMLElement, content: TooltipContent): void {
   const el = ensureTip();
   renderTooltip(el, content);
   el.style.visibility = "hidden";
@@ -260,16 +290,17 @@ export function showAreaDotTooltip(target: HTMLElement, content: string | Sectio
 
 export function refreshOpenTooltipTarget(
   target: HTMLElement,
-  content: string | SectionTooltip,
+  content: TooltipContent | null,
 ): void {
   if (!tipEl?.matches(":popover-open") || anchorEl !== target) return;
-  showAreaDotTooltip(target, content);
+  if (content === null) hideAreaDotTooltip();
+  else showAreaDotTooltip(target, content);
 }
 
-/** Card tooltips wait briefly so the pointer can cross the gap onto the tooltip. */
+/** Interactive tooltips wait briefly so the pointer can cross the gap onto the tooltip. */
 export function dismissAreaDotTooltip(): void {
   window.clearTimeout(hideTimer);
-  if (tipEl?.dataset.tipKind !== "cards") {
+  if (!tipEl || tipEl.dataset.tipKind === "text") {
     hideAreaDotTooltip();
     return;
   }
