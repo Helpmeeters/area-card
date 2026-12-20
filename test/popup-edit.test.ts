@@ -296,6 +296,15 @@ describe("popup-edit pure helpers", () => {
     assert.ok(css.includes(".area-card-pin-order-chip {"));
     assert.ok(css.includes(".area-card-pin-order-preview {"));
   });
+
+  it("does not disable pointer events on full-width section card wrappers so pin toggles inside remain clickable", () => {
+    const css = popupEditStyles();
+    assert.ok(
+      css.includes(
+        `.${BUBBLE_CARDS_GRID}:not([data-room-columns]) > .card:not([data-edit-draggable="1"]) > :not(.area-card-pin-switch):not(.area-card-pin-menu):not(.area-card-battery-readout):not(.area-card-pin-order-wrap):not(:has(> .area-card-section-card)):not(:has(> .area-card-local-section-card)) {`,
+      ),
+    );
+  });
 });
 
 describe("popup-edit DOM behavior", () => {

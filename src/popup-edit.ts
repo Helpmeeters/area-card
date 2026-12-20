@@ -84,7 +84,7 @@ export function popupEditStyles(): string {
     "  pointer-events: none !important;",
     "}",
     `.${SECTION_GRID_CLASS} > .card:not([data-edit-draggable="1"]) > :not(.area-card-pin-switch):not(.area-card-pin-menu):not(.area-card-battery-readout):not(.area-card-pin-order-wrap),`,
-    `.${BUBBLE_CARDS_GRID} > .card:not([data-edit-draggable="1"]) > :not(.area-card-pin-switch):not(.area-card-pin-menu):not(.area-card-battery-readout):not(.area-card-pin-order-wrap) {`,
+    `.${BUBBLE_CARDS_GRID}:not([data-room-columns]) > .card:not([data-edit-draggable="1"]) > :not(.area-card-pin-switch):not(.area-card-pin-menu):not(.area-card-battery-readout):not(.area-card-pin-order-wrap):not(:has(> .area-card-section-card)):not(:has(> .area-card-local-section-card)) {`,
     "  pointer-events: none !important;",
     "}",
     ".area-card-dragging {",
